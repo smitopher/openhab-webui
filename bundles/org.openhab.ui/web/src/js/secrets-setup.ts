@@ -21,8 +21,8 @@ const POLL_INTERVAL = 1000
 const SETUP_TIMEOUT = 10 * 60 * 1000
 /** An installation can restart the REST API, so that it does not answer for a while. */
 const OUTAGE_TIMEOUT = 60 * 1000
-/** After a start, openHAB loads the add-ons of its `addons` folder late. The store does not know them. */
-const ADDONS_FOLDER_TIMEOUT = 60 * 1000
+/** After a start, openHAB loads the add-ons of its `addons` folder late, on a fast PC after 45 seconds. The store does not know them. */
+const ADDONS_FOLDER_TIMEOUT = 3 * 60 * 1000
 
 /** The translation function of a component that loaded the messages of `setup-wizard` */
 export type Translate = (key: string) => string
