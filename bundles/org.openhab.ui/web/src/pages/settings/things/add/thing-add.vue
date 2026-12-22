@@ -16,7 +16,8 @@
           :f7router="f7router"
           :parameter-groups="thingType.parameterGroups"
           :parameters="thingType.configParameters"
-          :configuration="thing.configuration" />
+          :configuration="thing.configuration"
+          encryptable />
       </f7-col>
     </f7-block>
     <!-- skeletons for not ready -->
@@ -57,6 +58,8 @@ import ConfigSheet from '@/components/config/config-sheet.vue'
 import ThingGeneralSettings from '@/components/thing/thing-general-settings.vue'
 import { validateThingUID } from '@/components/thing/thing-helpers'
 import { showToast } from '@/js/dialog-promises'
+import { showEncryptedValuesRemoved } from '@/js/secrets-dialogs'
+import { getServerErrorMessage, removeEncryptedValues } from '@/js/secrets'
 
 export default {
   props: {
@@ -127,6 +130,7 @@ export default {
             } else {
               this.thing.channels = []
             }
+            this.removeEncryptedPasswords()
           }
 
           this.$oh.api.get('/rest/things?summary=true&staticDataOnly=true').then((things) => {
@@ -140,7 +144,16 @@ export default {
           this.f7router.back()
         })
     },
-    save() {
+    removeEncryptedPasswords() {
+      const labels = removeEncryptedValues(this.thing.configuration).map(
+        (name) => this.thingType.configParameters.find((p) => p.name === name)?.label ?? name
+      )
+      this.thing.channels.forEach((ch) => {
+        removeEncryptedValues(ch.configuration).forEach((name) => labels.push(`${name} of the channel ${ch.label ?? ch.id}`))
+      })
+      showEncryptedValuesRemoved(labels)
+    },
+    async save() {
       if (!this.thing.ID) {
         f7.dialog.alert('Please give a unique identifier')
         return
@@ -164,8 +177,16 @@ export default {
         })
       }
 
+      let configuration
+      try {
+        configuration = { ...this.thing.configuration, ...(await this.$refs.parameters.encryptPasswords(this.thing.UID)) }
+      } catch (err) {
+        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        return
+      }
+
       this.$oh.api
-        .post('/rest/things', this.thing)
+        .post('/rest/things', { ...this.thing, configuration })
         .then(() => {
           showToast('Thing created')
           this.f7router.navigate('/settings/things/' + this.thing.UID)

@@ -227,6 +227,15 @@
           :subtitle="'Backend connectors to store historical data'" />
       </f7-tab>
 
+      <f7-tab id="secrets" @tab:show="onTabShow">
+        <addons-section
+          v-if="addons && officialAddons"
+          :show-all="true"
+          @addon-button-click="addonButtonClick"
+          :addons="unsuggestedAddons.filter((a) => a.type === 'secrets')"
+          :subtitle="'Encrypt passwords and tokens in the configuration'" />
+      </f7-tab>
+
       <f7-tab id="transformation" @tab:show="onTabShow">
         <addons-section
           v-if="suggestedAddons"

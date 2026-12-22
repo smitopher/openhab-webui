@@ -1,6 +1,6 @@
 import * as api from '@/api'
 
-export type AddonType = 'binding' | 'automation' | 'transformation' | 'persistence' | 'ui' | 'misc' | 'voice'
+export type AddonType = 'binding' | 'automation' | 'transformation' | 'persistence' | 'ui' | 'misc' | 'secrets' | 'voice'
 
 export const AddonIcons: Record<AddonType, string> = {
   binding: 'circle_grid_hex_fill',
@@ -9,6 +9,7 @@ export const AddonIcons: Record<AddonType, string> = {
   persistence: 'download_circle',
   ui: 'play_rectangle',
   misc: 'rectangle_3_offgrid',
+  secrets: 'lock_shield',
   voice: 'chat_bubble_2_fill'
 }
 
@@ -19,6 +20,7 @@ export const AddonTitles: Record<AddonType, string> = {
   persistence: 'Persistence',
   ui: 'User Interfaces',
   misc: 'System Integrations',
+  secrets: 'Secrets',
   voice: 'Voice & Speech'
 }
 
@@ -32,6 +34,7 @@ export const AddonDocPaths: Record<AddonType, string> = {
   persistence: 'persistence',
   ui: 'ui',
   misc: 'integrations',
+  secrets: 'secrets',
   voice: 'voice'
 }
 

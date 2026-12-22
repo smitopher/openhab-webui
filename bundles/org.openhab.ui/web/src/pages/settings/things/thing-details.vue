@@ -176,6 +176,7 @@
               :status="configStatusInfo"
               :set-empty-config-as-null="true"
               :read-only="!editable"
+              encryptable
               :f7router />
 
             <!-- Thing Actions & UI Actions -->
@@ -428,6 +429,7 @@ import { useDirty } from '@/pages/useDirty'
 
 import * as api from '@/api'
 import { showToast } from '@/js/dialog-promises'
+import { getServerErrorMessage } from '@/js/secrets'
 
 export default {
   mixins: [FileDefinition],
@@ -457,6 +459,7 @@ export default {
       ready: false,
       error: false,
       codeDirty: false,
+      encrypting: false,
       currentTab: 'thing',
       showAdvancedThingActions: false,
       transferProgress: 0,
@@ -708,6 +711,24 @@ export default {
         return
       }
 
+      void this.encryptAndSave(saveThing)
+    },
+    async encryptAndSave(saveThing) {
+      if (this.encrypting) return
+      this.encrypting = true
+      try {
+        const references = await this.$refs.thingConfiguration?.encryptPasswords(this.thing.UID)
+        if (references && Object.keys(references).length) {
+          Object.assign(this.thing.configuration, references)
+          // the store notices the changed configuration only then
+          await nextTick()
+        }
+      } catch (err) {
+        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        return
+      } finally {
+        this.encrypting = false
+      }
       useThingEditStore().save(saveThing)
     },
     doThingAction(action) {

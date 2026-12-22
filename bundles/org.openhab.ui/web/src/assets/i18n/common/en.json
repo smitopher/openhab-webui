@@ -82,6 +82,8 @@
   "settings.transformations.footer": "Make raw data human-readable",
   "settings.persistence.title": "Persistence",
   "settings.persistence.footer": "How to keep data for future use",
+  "settings.secrets.title": "Secrets",
+  "settings.secrets.footer": "Encrypt passwords and keep the recovery key",
   "settings.pages.title": "Pages",
   "settings.pages.footer": "Design displays for user interaction",
   "settings.sitemaps.title": "Sitemaps",

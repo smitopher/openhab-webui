@@ -29,9 +29,11 @@
       <f7-col v-if="currentChannelType != null">
         <f7-block-title>Configuration</f7-block-title>
         <config-sheet
+          ref="configSheet"
           :parameter-groups="currentChannelType.parameterGroups"
           :parameters="currentChannelType.parameters"
-          :configuration="config" />
+          :configuration="config"
+          encryptable />
       </f7-col>
     </f7-block>
 
@@ -50,6 +52,7 @@ import ConfigSheet from '@/components/config/config-sheet.vue'
 import ChannelGeneralSettings from '@/pages/settings/things/channel/channel-general-settings.vue'
 import { f7, theme } from 'framework7-vue'
 import { backFromCurrentRoute } from '@/js/navigation'
+import { getServerErrorMessage } from '@/js/secrets'
 
 export default {
   components: {
@@ -93,7 +96,7 @@ export default {
           backFromCurrentRoute(this.f7router)
         })
     },
-    save() {
+    async save() {
       if (!this.channel.id) {
         f7.dialog.alert('Please give a unique identifier')
         return
@@ -111,6 +114,13 @@ export default {
         f7.dialog.alert('Please select a channel type')
         return
       }
+      let configuration
+      try {
+        configuration = { ...this.config, ...(await this.$refs.configSheet?.encryptPasswords(this.thing.UID + ':' + this.channel.id)) }
+      } catch (err) {
+        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        return
+      }
       let finalChannel = Object.assign({}, this.channel, {
         uid: this.thing.UID + ':' + this.channel.id,
         channelTypeUID: this.currentChannelType.UID,
@@ -119,7 +129,7 @@ export default {
         linkedItems: [],
         properties: [],
         defaultTags: [],
-        configuration: this.config
+        configuration
       })
       this.onAdd?.(finalChannel)
       backFromCurrentRoute(this.f7router)

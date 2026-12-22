@@ -14,9 +14,11 @@
           This channel has no configuration.<br /><br /><f7-link back> Go Back </f7-link>
         </f7-block-footer>
         <config-sheet
+          ref="configSheet"
           :parameter-groups="configDescription.parameterGroups"
           :parameters="configDescription.parameters"
-          :configuration="config" />
+          :configuration="config"
+          encryptable />
       </f7-col>
     </f7-block>
   </f7-page>
@@ -28,6 +30,8 @@ import { f7, theme } from 'framework7-vue'
 import ChannelGeneralSettings from '@/pages/settings/things/channel/channel-general-settings.vue'
 import ConfigSheet from '@/components/config/config-sheet.vue'
 import { backFromCurrentRoute } from '@/js/navigation'
+import { showEncryptedValuesRemoved } from '@/js/secrets-dialogs'
+import { getServerErrorMessage, removeEncryptedValues } from '@/js/secrets'
 
 export default {
   components: {
@@ -59,10 +63,12 @@ export default {
       this.channel.uid = this.channel.uid + '_copy'
       this.channel.label = this.channel.label + ' copy'
       this.config = Object.assign({}, this.channel.configuration)
+      const removedPasswords = removeEncryptedValues(this.config)
       this.$oh.api
         .get(`/rest/config-descriptions/channel:${this.thing.UID}:${encodeURIComponent(this.channelId)}`)
         .then((ct) => {
           this.configDescription = ct
+          showEncryptedValuesRemoved(removedPasswords.map((name) => ct.parameters?.find((p) => p.name === name)?.label ?? name))
         })
         .catch((err) => {
           if (err === 'Not Found' || err === 404) {
@@ -70,7 +76,7 @@ export default {
           }
         })
     },
-    save() {
+    async save() {
       if (!this.channel.id) {
         f7.dialog.alert('Please give a unique identifier')
         return
@@ -84,6 +90,13 @@ export default {
         return
       }
 
+      let configuration
+      try {
+        configuration = { ...this.config, ...(await this.$refs.configSheet?.encryptPasswords(this.thing.UID + ':' + this.channel.id)) }
+      } catch (err) {
+        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        return
+      }
       let finalChannel = Object.assign({}, this.channel, {
         uid: this.thing.UID + ':' + this.channel.id,
         channelTypeUID: this.channel.channelTypeUID,
@@ -92,7 +105,7 @@ export default {
         linkedItems: [],
         properties: this.channel.properties,
         defaultTags: this.channel.defaultTags,
-        configuration: this.config
+        configuration
       })
       this.onSave?.(finalChannel)
       backFromCurrentRoute(this.f7router)

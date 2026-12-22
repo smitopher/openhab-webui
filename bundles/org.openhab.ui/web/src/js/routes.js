@@ -40,6 +40,8 @@ const TransformationsListPage = () => import('@/pages/settings/transformations/t
 const TransformationsEditPage = () => import('@/pages/settings/transformations/transformation-edit.vue')
 
 const PersistenceSettingsPage = () => import('@/pages/settings/persistence/persistence-settings.vue')
+const SecretsPage = () => import('@/pages/settings/secrets/secrets.vue')
+
 const PersistenceEditPage = () => import('@/pages/settings/persistence/persistence-edit.vue')
 
 const SemanticModelPage = () => import('@/pages/settings/model/model.vue')
@@ -427,6 +429,11 @@ export default [
             async: loadAsync(PersistenceEditPage)
           }
         ]
+      },
+      {
+        path: 'secrets/',
+        beforeEnter: [enforceAdminForRoute],
+        async: loadAsync(SecretsPage)
       },
       {
         path: 'rules/',

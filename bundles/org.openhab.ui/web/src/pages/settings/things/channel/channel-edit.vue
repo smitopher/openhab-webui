@@ -23,23 +23,26 @@
           <f7-block-footer class="padding"> This channel has no configuration. </f7-block-footer>
         </group-box>
         <config-sheet
+          ref="configSheet"
           :parameter-groups="configDescription.parameterGroups"
           :parameters="configDescription.parameters"
           :configuration="config"
-          :read-only="!thing.editable" />
+          :read-only="!thing.editable"
+          encryptable />
       </f7-col>
     </f7-block>
   </f7-page>
 </template>
 
 <script>
-import { theme } from 'framework7-vue'
+import { f7, theme } from 'framework7-vue'
 
 import ChannelGeneralSettings from '@/pages/settings/things/channel/channel-general-settings.vue'
 import ConfigSheet from '@/components/config/config-sheet.vue'
 import OhNavContent from '@/components/navigation/oh-nav-content.vue'
 
 import { backFromCurrentRoute } from '@/js/navigation'
+import { getServerErrorMessage } from '@/js/secrets'
 
 export default {
   components: {
@@ -81,9 +84,16 @@ export default {
           }
         })
     },
-    save() {
+    async save() {
+      let configuration
+      try {
+        configuration = { ...this.config, ...(await this.$refs.configSheet?.encryptPasswords(this.channel.uid)) }
+      } catch (err) {
+        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        return
+      }
       let finalChannel = Object.assign({}, this.channel, {
-        configuration: this.config
+        configuration
       })
       this.onSave?.(finalChannel)
       backFromCurrentRoute(this.f7router)

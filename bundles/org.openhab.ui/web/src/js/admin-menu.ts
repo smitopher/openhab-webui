@@ -133,6 +133,16 @@ const adminMenuItems: Record<AdminMenuSection, AdminMenuItemDefinition[]> = {
       isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'persistence')
     },
     {
+      id: 'secrets',
+      kind: 'link',
+      titleKey: 'settings.secrets.title',
+      footerKey: 'settings.secrets.footer',
+      link: '/settings/secrets/',
+      icon: 'lock_shield',
+      pageGroup: 'configuration',
+      isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'secrets')
+    },
+    {
       id: 'pages',
       kind: 'link',
       titleKey: 'settings.pages.title',

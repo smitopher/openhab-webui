@@ -1305,6 +1305,45 @@ export type IconSet = {
     formats: Array<'PNG' | 'SVG'>;
 };
 
+export type EncryptRequestDto = {
+    uid: string;
+    parameter: string;
+    value: string;
+};
+
+export type EncryptedValueDto = {
+    reference: string;
+};
+
+export type EncryptionKeyDto = {
+    provider: string;
+    keyId: string;
+    recoveryKeyShown: boolean;
+    writable: boolean;
+    problem: string;
+    setupCommand: string;
+};
+
+export type EncryptionKeyRequestDto = {
+    password: string;
+    recoveryKey: string;
+    replace: boolean;
+};
+
+export type RecoveryKeyDto = {
+    recoveryKey: string;
+};
+
+export type SecretsStatusDto = {
+    secretProviders: Array<string>;
+    defaultSecretProvider: string;
+    encryptionProviders: Array<string>;
+    platformBackend: string;
+    encryptionKeys: Array<EncryptionKeyDto>;
+    privateConnection: boolean;
+    httpsPort: number;
+};
+
 export type ServerAliveEventWritable = {
     sitemapName?: string;
     pageId?: string;
@@ -6874,3 +6913,203 @@ export type GetIconSetsResponses = {
 };
 
 export type GetIconSetsResponse = GetIconSetsResponses[keyof GetIconSetsResponses];
+
+export type GetSecretsStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/secrets/status';
+};
+
+export type GetSecretsStatusResponses = {
+    /**
+     * OK
+     */
+    200: SecretsStatusDto;
+};
+
+export type GetSecretsStatusResponse = GetSecretsStatusResponses[keyof GetSecretsStatusResponses];
+
+export type EncryptSecretData = {
+    /**
+     * the value and the parameter that uses it
+     */
+    body: EncryptRequestDto;
+    path: {
+        /**
+         * id of the encryption provider
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/secrets/{provider}/encrypt';
+};
+
+export type EncryptSecretErrors = {
+    /**
+     * The UID, the parameter or the value is missing.
+     */
+    400: unknown;
+    /**
+     * No encryption provider with this id.
+     */
+    404: unknown;
+    /**
+     * The provider cannot encrypt at the moment.
+     */
+    503: unknown;
+};
+
+export type EncryptSecretResponses = {
+    /**
+     * OK
+     */
+    200: EncryptedValueDto;
+};
+
+export type EncryptSecretResponse = EncryptSecretResponses[keyof EncryptSecretResponses];
+
+export type TakeEncryptionRecoveryKeyData = {
+    /**
+     * the password of the user
+     */
+    body: EncryptionKeyRequestDto;
+    path: {
+        /**
+         * id of the encryption provider
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/secrets/{provider}/key/recovery';
+};
+
+export type TakeEncryptionRecoveryKeyErrors = {
+    /**
+     * The connection is not private, or the password is wrong.
+     */
+    403: unknown;
+    /**
+     * No key management for this provider.
+     */
+    404: unknown;
+    /**
+     * There is no key, or the recovery key was already returned.
+     */
+    409: unknown;
+    /**
+     * Too many wrong passwords.
+     */
+    429: unknown;
+    /**
+     * The key is not available at the moment.
+     */
+    503: unknown;
+};
+
+export type TakeEncryptionRecoveryKeyResponses = {
+    /**
+     * OK
+     */
+    200: RecoveryKeyDto;
+};
+
+export type TakeEncryptionRecoveryKeyResponse = TakeEncryptionRecoveryKeyResponses[keyof TakeEncryptionRecoveryKeyResponses];
+
+export type ResetEncryptionKeyData = {
+    /**
+     * the password of the user
+     */
+    body: EncryptionKeyRequestDto;
+    path: {
+        /**
+         * id of the encryption provider
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/secrets/{provider}/key/reset';
+};
+
+export type ResetEncryptionKeyErrors = {
+    /**
+     * The connection is not private, or the password is wrong.
+     */
+    403: unknown;
+    /**
+     * No key management for this provider.
+     */
+    404: unknown;
+    /**
+     * There is no key, or openHAB cannot write the key.
+     */
+    409: unknown;
+    /**
+     * Too many wrong passwords.
+     */
+    429: unknown;
+    /**
+     * The key is not available at the moment.
+     */
+    503: unknown;
+};
+
+export type ResetEncryptionKeyResponses = {
+    /**
+     * OK
+     */
+    200: EncryptionKeyDto;
+};
+
+export type ResetEncryptionKeyResponse = ResetEncryptionKeyResponses[keyof ResetEncryptionKeyResponses];
+
+export type RestoreEncryptionKeyData = {
+    /**
+     * the password of the user and the recovery key
+     */
+    body: EncryptionKeyRequestDto;
+    path: {
+        /**
+         * id of the encryption provider
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/secrets/{provider}/key/restore';
+};
+
+export type RestoreEncryptionKeyErrors = {
+    /**
+     * The recovery key is missing or not valid.
+     */
+    400: unknown;
+    /**
+     * The connection is not private, or the password is wrong.
+     */
+    403: unknown;
+    /**
+     * No key management for this provider.
+     */
+    404: unknown;
+    /**
+     * The host has another key, or openHAB cannot write the key.
+     */
+    409: unknown;
+    /**
+     * Too many wrong passwords.
+     */
+    429: unknown;
+    /**
+     * The key is not available at the moment.
+     */
+    503: unknown;
+};
+
+export type RestoreEncryptionKeyResponses = {
+    /**
+     * OK
+     */
+    200: EncryptionKeyDto;
+};
+
+export type RestoreEncryptionKeyResponse = RestoreEncryptionKeyResponses[keyof RestoreEncryptionKeyResponses];

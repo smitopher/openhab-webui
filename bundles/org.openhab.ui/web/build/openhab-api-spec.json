@@ -8008,6 +8008,271 @@
           }
         }
       }
+    },
+    "/secrets/status": {
+      "get": {
+        "tags": ["secrets"],
+        "summary": "Get the providers of the Secrets API and the backend that seals their credentials.",
+        "operationId": "getSecretsStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretsStatusDTO"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
+    },
+    "/secrets/{provider}/encrypt": {
+      "post": {
+        "tags": ["secrets"],
+        "summary": "Encrypt a value for one configuration parameter of a Thing or channel.",
+        "operationId": "encryptSecret",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "id of the encryption provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "the value and the parameter that uses it",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptRequestDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptedValueDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The UID, the parameter or the value is missing."
+          },
+          "404": {
+            "description": "No encryption provider with this id."
+          },
+          "503": {
+            "description": "The provider cannot encrypt at the moment."
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
+    },
+    "/secrets/{provider}/key/recovery": {
+      "post": {
+        "tags": ["secrets"],
+        "summary": "Get the recovery key of an encryption provider. The server returns it only once.",
+        "operationId": "takeEncryptionRecoveryKey",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "id of the encryption provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "the password of the user",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionKeyRequestDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryKeyDTO"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The connection is not private, or the password is wrong."
+          },
+          "404": {
+            "description": "No key management for this provider."
+          },
+          "409": {
+            "description": "There is no key, or the recovery key was already returned."
+          },
+          "429": {
+            "description": "Too many wrong passwords."
+          },
+          "503": {
+            "description": "The key is not available at the moment."
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
+    },
+    "/secrets/{provider}/key/reset": {
+      "post": {
+        "tags": ["secrets"],
+        "summary": "Replace the key of an encryption provider. Every value that the old key encrypted stops working.",
+        "operationId": "resetEncryptionKey",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "id of the encryption provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "the password of the user",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionKeyRequestDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyDTO"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The connection is not private, or the password is wrong."
+          },
+          "404": {
+            "description": "No key management for this provider."
+          },
+          "409": {
+            "description": "There is no key, or openHAB cannot write the key."
+          },
+          "429": {
+            "description": "Too many wrong passwords."
+          },
+          "503": {
+            "description": "The key is not available at the moment."
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
+    },
+    "/secrets/{provider}/key/restore": {
+      "post": {
+        "tags": ["secrets"],
+        "summary": "Use the key of a recovery key on this host.",
+        "operationId": "restoreEncryptionKey",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "id of the encryption provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "the password of the user and the recovery key",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionKeyRequestDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyDTO"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The recovery key is missing or not valid."
+          },
+          "403": {
+            "description": "The connection is not private, or the password is wrong."
+          },
+          "404": {
+            "description": "No key management for this provider."
+          },
+          "409": {
+            "description": "The host has another key, or openHAB cannot write the key."
+          },
+          "429": {
+            "description": "Too many wrong passwords."
+          },
+          "503": {
+            "description": "The key is not available at the moment."
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -11774,6 +12039,109 @@
               "type": "string",
               "enum": ["PNG", "SVG"]
             }
+          }
+        }
+      },
+      "EncryptRequestDTO": {
+        "type": "object",
+        "properties": {
+          "uid": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "EncryptedValueDTO": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string"
+          }
+        }
+      },
+      "EncryptionKeyDTO": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "keyId": {
+            "type": "string"
+          },
+          "recoveryKeyShown": {
+            "type": "boolean"
+          },
+          "writable": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "setupCommand": {
+            "type": "string"
+          }
+        }
+      },
+      "EncryptionKeyRequestDTO": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "recoveryKey": {
+            "type": "string"
+          },
+          "replace": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RecoveryKeyDTO": {
+        "type": "object",
+        "properties": {
+          "recoveryKey": {
+            "type": "string"
+          }
+        }
+      },
+      "SecretsStatusDTO": {
+        "type": "object",
+        "properties": {
+          "secretProviders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "defaultSecretProvider": {
+            "type": "string"
+          },
+          "encryptionProviders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "platformBackend": {
+            "type": "string"
+          },
+          "encryptionKeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EncryptionKeyDTO"
+            }
+          },
+          "privateConnection": {
+            "type": "boolean"
+          },
+          "httpsPort": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       }

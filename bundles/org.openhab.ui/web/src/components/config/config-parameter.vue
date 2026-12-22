@@ -58,8 +58,10 @@ import ParameterPersistenceService from './controls/parameter-persistenceservice
 import ParameterProps from './controls/parameter-props.vue'
 import ParameterTriggerChannel from './controls/parameter-triggerchannel.vue'
 import ParameterText from './controls/parameter-text.vue'
+import ParameterPassword from './controls/parameter-password.vue'
 import ParameterQrcode from './controls/parameter-qrcode.vue'
 import ParameterMonth from '@/components/config/controls/parameter-month.vue'
+import { isPasswordParameter } from '@/js/secrets'
 
 export default {
   props: {
@@ -70,6 +72,9 @@ export default {
     readOnly: Boolean,
     status: Array,
     f7router: Object
+  },
+  inject: {
+    passwordEncryption: { default: null }
   },
   emits: ['update'],
   computed: {
@@ -128,6 +133,8 @@ export default {
         return ParameterPersistenceService
       } else if (configDescription.type === 'TEXT' && configDescription.context === 'qrcode') {
         return ParameterQrcode
+      } else if (this.passwordEncryption && isPasswordParameter(configDescription)) {
+        return ParameterPassword
       }
       return ParameterText
     },

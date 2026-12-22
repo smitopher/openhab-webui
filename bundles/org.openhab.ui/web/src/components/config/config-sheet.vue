@@ -262,6 +262,10 @@ import { actionParams } from '@/assets/definitions/widgets/actions'
 import { defineAsyncComponent } from 'vue'
 import { f7 } from 'framework7-vue'
 
+import * as api from '@/api'
+import { showToast } from '@/js/dialog-promises'
+import { encryptParameters, isPasswordParameter, isPlaintext, selectEncryptionProvider } from '@/js/secrets'
+
 export default {
   props: {
     title: {
@@ -279,7 +283,24 @@ export default {
     readOnly: Boolean,
     setEmptyConfigAsNull: Boolean,
     setEmptyArrayAsArray: Boolean,
+    /**
+     * Set this for the configuration of a Thing or channel. Core resolves encrypted values only there. The page must then call
+     * `encryptPasswords` before it saves the configuration.
+     */
+    encryptable: Boolean,
     f7router: Object
+  },
+  provide() {
+    return {
+      passwordEncryption: this.encryptable
+        ? {
+            isAvailable: () => this.encryptionOffer !== null,
+            isSaved: (name) => this.configuration[name] === this.originalConfiguration[name],
+            encrypts: this.encrypts,
+            setEncrypts: this.setEncrypts
+          }
+        : null
+    }
   },
   emits: ['updated'],
   components: {
@@ -292,7 +313,25 @@ export default {
       searchQuery: '',
       // Keeps advanced fields visible while editing—even if reverted back to default values—
       // to prevent Vue from unmounting the field out from under the user's cursor.
-      retainedKeys: []
+      retainedKeys: [],
+      encryptionOffer: null,
+      // The choice of the user for each password parameter
+      encryptionChoices: {},
+      // The configuration as it was before the user edited it. A plaintext password in it stays as it is unless the user decides otherwise.
+      originalConfiguration: {}
+    }
+  },
+  created() {
+    this.resetEncryption()
+    if (this.encryptable && !this.readOnly) {
+      this.encryptionRequest = this.loadEncryptionOffer()
+      this.encryptionRequest.catch((err) => console.debug('Cannot load the state of the encryption: ' + err))
+    }
+  },
+  watch: {
+    // another object is another configuration, a change inside the object is an edit
+    configuration() {
+      this.resetEncryption()
     }
   },
   computed: {
@@ -417,6 +456,53 @@ export default {
         }
       }
       return String(value)
+    },
+    resetEncryption() {
+      this.encryptionChoices = {}
+      this.originalConfiguration = { ...this.configuration }
+    },
+    passwordParameters() {
+      return this.encryptable ? (this.parameters ?? []).filter((p) => isPasswordParameter(p) && !p.readOnly) : []
+    },
+    /**
+     * Asks the server whether it can encrypt passwords. A server without the Secrets API answers 404.
+     */
+    async loadEncryptionOffer() {
+      try {
+        this.encryptionOffer = selectEncryptionProvider(await api.getSecretsStatus())
+      } catch (err) {
+        if (err.response?.status !== 404) throw err
+      }
+    },
+    encrypts(name) {
+      if (!this.encryptionOffer) return false
+      return this.encryptionChoices[name] ?? (this.encryptionOffer.ready && this.configuration[name] !== this.originalConfiguration[name])
+    },
+    setEncrypts(name, on) {
+      this.encryptionChoices[name] = on
+    },
+    /**
+     * Encrypts the passwords for which the user wants it.
+     * The page must not save the configuration if this fails, because it would save a password in plaintext.
+     *
+     * @param {string} uid the final UID of the Thing or channel
+     * @returns {Promise<Object>} the changed parameters
+     */
+    async encryptPasswords(uid) {
+      const plaintext = this.passwordParameters()
+        .map((p) => p.name)
+        .filter((name) => isPlaintext(this.configuration[name]))
+      if (plaintext.some((name) => this.configuration[name] !== this.originalConfiguration[name])) {
+        // the user can save before the answer arrives, and a lost answer must not lead to a password in plaintext
+        await this.encryptionRequest.catch(() => this.loadEncryptionOffer())
+      }
+      const names = plaintext.filter((name) => this.encrypts(name))
+      if (!names.length) return {}
+      const references = await encryptParameters(this.encryptionOffer.provider, uid, names, this.configuration)
+      if (!this.encryptionOffer.recoveryKeyShown) {
+        void showToast('Password encrypted. Keep your recovery key: Settings → Secrets', 6)
+      }
+      return references
     },
     isValid() {
       return f7.input.validateInputs(this.$refs.sheet.$el)

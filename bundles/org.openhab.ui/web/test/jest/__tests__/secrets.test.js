@@ -1,0 +1,187 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import * as api from '@/api'
+import ConfigSheet from '@/components/config/config-sheet.vue'
+import ParameterPassword from '@/components/config/controls/parameter-password.vue'
+import { ApiError } from '@/js/hey-api'
+import {
+  encryptParameters,
+  getServerErrorMessage,
+  isPlaintext,
+  parseReference,
+  removeEncryptedValues,
+  selectEncryptionProvider
+} from '@/js/secrets'
+
+vi.mock('@/api', () => ({ getSecretsStatus: vi.fn(), encryptSecret: vi.fn() }))
+vi.mock('@/js/dialog-promises', () => ({ showToast: vi.fn() }))
+
+const REFERENCE = '${ENCRYPTED:local/v1:b5cf0504:abc}'
+const key = (values) => ({ provider: 'local', keyId: 'b5cf0504', recoveryKeyShown: true, writable: true, ...values })
+const status = (encryptionProviders, encryptionKeys) => ({ secretProviders: [], encryptionProviders, encryptionKeys })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.encryptSecret.mockResolvedValue({ reference: REFERENCE })
+  api.getSecretsStatus.mockResolvedValue(status(['local'], [key()]))
+})
+
+describe('references', () => {
+  it('are recognized only as a complete value', () => {
+    expect(parseReference(REFERENCE)).toEqual({ type: 'encrypted' })
+    expect(parseReference('${SECRET:openbao/home/mqtt}')).toEqual({ type: 'secret', name: 'openbao/home/mqtt' })
+    for (const value of ['correct-horse', 'x${SECRET:a}', '${ENV:A}', '', null, undefined, 5]) expect(parseReference(value)).toBeNull()
+  })
+  it('are never plaintext, not even inside a longer value', () => {
+    expect(isPlaintext('correct-horse')).toBe(true)
+    expect(isPlaintext('a${b')).toBe(true)
+    for (const value of [REFERENCE, 'user:${SECRET:a}', '', null, undefined]) expect(isPlaintext(value)).toBe(false)
+  })
+  it('are removed from a copy only if they are encrypted values', () => {
+    const configuration = { password: REFERENCE, token: '${SECRET:a}', host: 'x' }
+    expect(removeEncryptedValues(configuration)).toEqual(['password'])
+    expect(configuration).toEqual({ token: '${SECRET:a}', host: 'x' })
+    expect(removeEncryptedValues(undefined)).toEqual([])
+  })
+})
+
+describe('selectEncryptionProvider', () => {
+  it('prefers a provider with a usable key', () => {
+    expect(selectEncryptionProvider(status(['openbao', 'local'], [key()]))).toMatchObject({ provider: 'local', ready: true })
+    expect(selectEncryptionProvider(status(['local'], [key({ keyId: undefined })]))).toMatchObject({ provider: 'local', ready: true })
+  })
+  it('does not offer a provider that cannot encrypt', () => {
+    expect(selectEncryptionProvider(status(['local'], [key({ problem: 'no TPM' })]))).toBeNull()
+    expect(selectEncryptionProvider(status(['local'], [key({ keyId: undefined, writable: false })]))).toBeNull()
+    expect(selectEncryptionProvider(status([], []))).toBeNull()
+  })
+  it('does not call a provider ready if it reports no key', () => {
+    expect(selectEncryptionProvider(status(['openbao'], []))).toMatchObject({ provider: 'openbao', ready: false })
+  })
+})
+
+describe('encryptParameters', () => {
+  it('sends each password with the UID and leaves the configuration unchanged', async () => {
+    const configuration = { password: 'correct-horse', token: '${SECRET:a}' }
+    expect(await encryptParameters('local', 'a:b:c', ['password', 'token'], configuration)).toEqual({ password: REFERENCE })
+    expect(api.encryptSecret).toHaveBeenCalledExactlyOnceWith({
+      provider: 'local',
+      encryptRequestDto: { uid: 'a:b:c', parameter: 'password', value: 'correct-horse' }
+    })
+    expect(configuration.password).toBe('correct-horse')
+  })
+  it('fails if the answer is not a reference', async () => {
+    api.encryptSecret.mockResolvedValue({ reference: 'correct-horse' })
+    await expect(encryptParameters('local', 'a:b:c', ['password'], { password: 'correct-horse' })).rejects.toThrow()
+  })
+})
+
+it('reads the error message of the server', async () => {
+  const response = new Response(JSON.stringify({ error: { message: 'The password is wrong' } }), { status: 403 })
+  expect(await getServerErrorMessage(new ApiError('Forbidden', response))).toBe('The password is wrong')
+  expect(await getServerErrorMessage(new ApiError('Forbidden', new Response('x', { status: 403 })))).toBe('Forbidden')
+})
+
+describe('ConfigSheet', () => {
+  const parameters = [
+    { name: 'password', label: 'Password', type: 'TEXT', context: 'password' },
+    { name: 'host', label: 'Host', type: 'TEXT' }
+  ]
+  const sheet = async (configuration, props = {}) => {
+    const wrapper = mount(ConfigSheet, {
+      props: { parameters, configuration, encryptable: true, ...props },
+      global: { stubs: { 'config-parameter': true } }
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('encrypts a new password but not an existing one', async () => {
+    const changed = await sheet({ password: 'old' })
+    changed.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await changed.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+
+    const existing = await sheet({ password: 'old', host: 'x' })
+    expect(await existing.vm.encryptPasswords('a:b:c')).toEqual({})
+    existing.vm.setEncrypts('password', true)
+    expect(await existing.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+  })
+  it('respects the choice of the user', async () => {
+    const wrapper = await sheet({})
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    wrapper.vm.setEncrypts('password', false)
+    expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
+  })
+  it('does not swallow an error, so that the page does not save plaintext', async () => {
+    api.encryptSecret.mockRejectedValue(new Error('no key'))
+    const wrapper = await sheet({})
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('no key')
+  })
+  it('waits for the state of the encryption', async () => {
+    let answer
+    api.getSecretsStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await sheet({})
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    const references = wrapper.vm.encryptPasswords('a:b:c')
+    answer(status(['local'], [key()]))
+    expect(await references).toEqual({ password: REFERENCE })
+  })
+  it('asks again if the state did not load, and then fails', async () => {
+    api.getSecretsStatus.mockRejectedValueOnce(new Error('Connection lost'))
+    const recovered = await sheet({})
+    recovered.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await recovered.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+
+    api.getSecretsStatus.mockRejectedValue(new Error('Connection lost'))
+    const failed = await sheet({ password: 'old' })
+    expect(await failed.vm.encryptPasswords('a:b:c')).toEqual({})
+    failed.vm.updateParameter(parameters[0], 'correct-horse')
+    await expect(failed.vm.encryptPasswords('a:b:c')).rejects.toThrow('Connection lost')
+  })
+  it('does not offer encryption outside Things or without a provider', async () => {
+    const other = await sheet({}, { encryptable: false })
+    expect(api.getSecretsStatus).not.toHaveBeenCalled()
+    other.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await other.vm.encryptPasswords('a:b:c')).toEqual({})
+
+    api.getSecretsStatus.mockRejectedValue(new ApiError('Not Found', new Response('', { status: 404 })))
+    const old = await sheet({})
+    old.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await old.vm.encryptPasswords('a:b:c')).toEqual({})
+  })
+})
+
+describe('ParameterPassword', () => {
+  const passwordEncryption = { isAvailable: () => true, isSaved: (name) => name === 'saved', encrypts: () => true, setEncrypts: vi.fn() }
+  const field = (value, props = {}) =>
+    mount(ParameterPassword, {
+      props: { value, configDescription: { name: 'password', label: 'Password', context: 'password' }, ...props },
+      global: { provide: { passwordEncryption }, stubs: { ParameterText: true } }
+    })
+
+  it('does not show a reference as a password', () => {
+    const wrapper = field(REFERENCE)
+    expect(wrapper.text()).toContain('Encrypted')
+    expect(wrapper.html()).not.toContain('b5cf0504')
+    expect(field('${SECRET:home/mqtt}').text()).toContain('home/mqtt')
+  })
+  it('replaces a reference and can go back', async () => {
+    const wrapper = field(REFERENCE)
+    wrapper.vm.replace()
+    await wrapper.setProps({ value: '' })
+    wrapper.vm.keepPrevious()
+    expect(wrapper.emitted('input')).toEqual([[''], [REFERENCE]])
+  })
+  it('warns that backups contain a password that was already saved', () => {
+    const configDescription = { name: 'saved', label: 'Password', context: 'password' }
+    expect(field('correct-horse', { configDescription }).text()).toContain('Older backups')
+    expect(field('correct-horse').text()).not.toContain('Older backups')
+  })
+  it('does not offer changes of a read-only Thing', () => {
+    expect(field(REFERENCE, { readOnly: true }).text()).not.toContain('Replace')
+    expect(field('correct-horse', { readOnly: true }).text()).not.toContain('Encrypt when I save')
+    expect(field('correct-horse').text()).toContain('Encrypt when I save')
+  })
+})
