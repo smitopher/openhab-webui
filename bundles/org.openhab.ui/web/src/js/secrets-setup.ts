@@ -41,11 +41,8 @@ export type SetupStage = 'no-hardware' | 'missing' | 'starting' | 'no-key' | 'co
 export function getSetupStage(status: api.SecretsStatusDto, provider: string): SetupStage {
   if (!status.platformBackend) return 'no-hardware'
   const key = status.encryptionKeys?.find((k) => k.provider === provider)
-  if (!key) {
-    if (!status.encryptionProviders?.includes(provider)) return 'missing'
-    // OpenBao without a key uses the server of the user, which has its own recovery key
-    return provider === OPENBAO ? 'ready' : 'starting'
-  }
+  // the parts of an add-on start one after another
+  if (!key) return status.encryptionProviders?.includes(provider) ? 'starting' : 'missing'
   if (key.keyId) return key.recoveryKeyShown ? 'ready' : 'recovery-key'
   if (key.problem) return 'problem'
   if (key.setupCommand) return 'commands'

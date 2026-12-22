@@ -66,7 +66,7 @@ describe('getSetupStage', () => {
     ['no-key', status([key({ writable: true })])],
     ['recovery-key', UNSAVED],
     ['ready', READY],
-    ['ready', status([], { encryptionProviders: ['openbao'] })]
+    ['starting', status([], { encryptionProviders: ['openbao'] })]
   ])('is %s', (stage, current) => expect(getSetupStage(current, 'openbao')).toBe(stage))
 })
 
