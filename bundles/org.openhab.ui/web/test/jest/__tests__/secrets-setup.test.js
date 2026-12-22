@@ -194,8 +194,31 @@ describe('SecretsSetupFirstUse', () => {
     await button(wrapper, 'Next').trigger('click')
     expect(wrapper.emitted('next')).toHaveLength(1)
   })
+  it('asks also when OpenBao runs already, and records the choice', async () => {
+    for (const current of [STARTING, UNSAVED, READY, status([key({ problem: 'port in use' })])]) {
+      vi.clearAllMocks()
+      answers(current, READY)
+      const wrapper = await show()
+      expect(button(wrapper, 'Set Up Later')).toBeDefined()
+      expect(button(wrapper, 'Next')).toBeUndefined()
+      await button(wrapper, 'Set Up OpenBao').trigger('click')
+      await vi.runAllTimersAsync()
+      expect(api.updateServiceConfig).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('OpenBao is ready')
+      expect(button(wrapper, 'Next')).toBeDefined()
+    }
+  })
+  it('does not change the choice of another add-on', async () => {
+    const local = key({ provider: 'local', keyId: '1', recoveryKeyShown: true })
+    answers(status([local, key({ keyId: '2' })], { defaultEncryptionProvider: 'local' }))
+    const wrapper = await show()
+    expect(wrapper.text()).toContain('already encrypts your passwords')
+    expect(button(wrapper, 'Set Up OpenBao')).toBeUndefined()
+    expect(button(wrapper, 'Next')).toBeDefined()
+  })
   it('reminds the user of a recovery key that is not saved', async () => {
-    answers(UNSAVED, UNSAVED)
+    const chosen = { ...UNSAVED, defaultEncryptionProvider: 'openbao' }
+    answers(chosen, chosen)
     showKeyActionDialog.mockResolvedValue(null)
     const wrapper = await show()
     expect(showKeyActionDialog).not.toHaveBeenCalled()
@@ -205,7 +228,7 @@ describe('SecretsSetupFirstUse', () => {
     expect(button(wrapper, 'Next')).toBeDefined()
   })
   it('shows why OpenBao does not work and tries again', async () => {
-    answers(status([key({ problem: 'port 8210 is in use' })]), READY)
+    answers(status([key({ problem: 'port 8210 is in use' })], { defaultEncryptionProvider: 'openbao' }), READY)
     const wrapper = await show()
     expect(wrapper.text()).toContain('port 8210 is in use')
     await button(wrapper, 'Try Again').trigger('click')

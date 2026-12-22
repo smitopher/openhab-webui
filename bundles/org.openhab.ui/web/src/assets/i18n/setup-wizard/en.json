@@ -42,6 +42,7 @@
   "setupwizard.secrets.retry": "Try Again",
   "setupwizard.secrets.noHardware": "The openHAB host has no TPM, Secure Enclave or USB token that can protect the key. Settings → Secrets shows what you can do.",
   "setupwizard.secrets.commands": "An administrator must first run a few commands on the openHAB host. They restart openHAB. Finish this wizard, and then open Settings → Secrets to see them.",
+  "setupwizard.secrets.otherProvider": "openHAB already encrypts your passwords with another add-on. Settings → Secrets shows your options.",
   "setupwizard.secrets.notSaved": "Your recovery key is not saved yet. Without it, your secrets are lost if the openHAB host fails.",
   "setupwizard.secrets.save": "Save the Recovery Key",
   "setupwizard.secrets.ready": "OpenBao is ready. openHAB encrypts the passwords that you enter from now on.",

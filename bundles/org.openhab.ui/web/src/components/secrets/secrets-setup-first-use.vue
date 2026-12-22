@@ -1,32 +1,33 @@
 <template>
   <f7-block class="padding secrets-setup-first-use">
-    <template v-if="error || (stage === 'problem' && !running)">
-      <p class="text-color-red" role="alert">{{ t('setupwizard.secrets.failed') }}</p>
-      <p>{{ error || problem }}</p>
-      <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.retry')" @click="setup.run(OPENBAO)" />
-    </template>
-    <div v-else-if="running" class="text-align-center" role="status">
+    <div v-if="running" class="text-align-center" role="status">
       <f7-preloader />
       <p>{{ t(stage === 'missing' ? 'setupwizard.secrets.installing' : 'setupwizard.secrets.starting') }}</p>
     </div>
+    <template v-else-if="error || (chosen && stage === 'problem')">
+      <p class="text-color-red" role="alert">{{ t('setupwizard.secrets.failed') }}</p>
+      <p>{{ error || problem }}</p>
+      <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.retry')" @click="run" />
+    </template>
     <div v-else-if="!stage" class="text-align-center">
       <f7-preloader />
     </div>
     <p v-else-if="stage === 'no-hardware'">{{ t('setupwizard.secrets.noHardware') }}</p>
+    <p v-else-if="otherProvider">{{ t('setupwizard.secrets.otherProvider') }}</p>
     <p v-else-if="stage === 'commands'">{{ t('setupwizard.secrets.commands') }}</p>
-    <template v-else-if="stage === 'recovery-key'">
+    <template v-else-if="chosen && stage === 'recovery-key'">
       <p>
         <strong>{{ t('setupwizard.secrets.notSaved') }}</strong>
       </p>
       <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.save')" @click="setup.save(OPENBAO)" />
     </template>
-    <p v-else-if="stage === 'ready'">{{ t('setupwizard.secrets.ready') }}</p>
-    <f7-button v-else large fill color="theme-alt" :text="t('setupwizard.secrets.setup')" @click="setup.run(OPENBAO)" />
+    <p v-else-if="chosen && stage === 'ready'">{{ t('setupwizard.secrets.ready') }}</p>
+    <f7-button v-else large fill color="theme-alt" :text="t('setupwizard.secrets.setup')" @click="run" />
 
     <f7-button
       v-if="finished"
       large
-      :fill="stage === 'ready'"
+      :fill="stage !== 'recovery-key'"
       color="theme-alt"
       class="margin-top"
       :text="t('setupwizard.next')"
@@ -41,8 +42,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
+import { selectEncryptionProvider } from '@/js/secrets'
 import { OPENBAO, type Translate, useSecretsSetup } from '@/js/secrets-setup'
 
 /**
@@ -59,7 +61,23 @@ const setup = useSecretsSetup((key) => props.t(key))
 const { status, stage, running, error } = setup
 
 const problem = computed(() => status.value?.encryptionKeys.find((key) => key.provider === OPENBAO)?.problem)
-const finished = computed(() => !running.value && !error.value && (stage.value === 'ready' || stage.value === 'recovery-key'))
+/** The user tried the setup in this wizard */
+const attempted = ref(false)
+/** OpenBao can run without a choice of the user, for example when it is part of the installation. Then the wizard still asks. */
+const chosen = computed(() => attempted.value || status.value?.defaultEncryptionProvider === OPENBAO)
+const otherProvider = computed(() => {
+  if (chosen.value || !status.value?.defaultEncryptionProvider) return false
+  return !!selectEncryptionProvider(status.value)?.ready
+})
+const finished = computed(() => {
+  if (running.value || error.value) return false
+  return otherProvider.value || (chosen.value && (stage.value === 'ready' || stage.value === 'recovery-key'))
+})
+
+async function run() {
+  attempted.value = true
+  await setup.run(OPENBAO)
+}
 
 watch(
   () => props.active,
