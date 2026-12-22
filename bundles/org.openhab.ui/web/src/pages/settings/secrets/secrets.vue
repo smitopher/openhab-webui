@@ -16,7 +16,12 @@
     <f7-block v-else-if="status" class="block-narrow secrets-page">
       <f7-col>
         <f7-list>
-          <f7-list-button color="theme-alt" :title="isSetUp ? 'Run the setup again' : 'Set up secrets'" @click="setupOpened = true" />
+          <f7-list-button
+            v-for="setup in setups"
+            :key="setup.provider"
+            color="theme-alt"
+            :title="setup.done ? `Run the setup of ${setup.name} again` : `Set up ${setup.name}`"
+            @click="setupProvider = setup.provider" />
         </f7-list>
 
         <f7-block-title medium>Protection</f7-block-title>
@@ -64,8 +69,8 @@
           <f7-list media-list>
             <f7-list-item
               link="/addons/secrets/"
-              title="Install a secrets add-on"
-              footer="Local Encryption encrypts passwords on this host and needs no server">
+              title="Other secrets add-ons"
+              footer="For example Local Encryption, which only encrypts passwords on this host and runs no server">
               <template #media>
                 <f7-icon f7="bag_badge_plus" color="gray" />
               </template>
@@ -104,6 +109,15 @@
               footer="The software backend protected it before. Make a new key, and give your devices new passwords, because the backup also opens the old ones.">
               <template #media>
                 <f7-icon f7="exclamationmark_triangle_fill" color="orange" />
+              </template>
+            </f7-list-item>
+            <f7-list-item
+              v-if="key.provider === OPENBAO"
+              :link="`/settings/services/${OPENBAO_SERVICE}`"
+              title="Settings of the connection"
+              footer="Embedded or external server, address, port and the names of the engines">
+              <template #media>
+                <f7-icon f7="gear" color="gray" />
               </template>
             </f7-list-item>
             <template v-if="isPrivate">
@@ -149,7 +163,7 @@
           </f7-list>
           <template v-if="key.setupCommand">
             <f7-block>
-              Only an administrator of this host can create this key. Run these commands in a terminal on the host. They restart openHAB.
+              Only an administrator of this host can do this step. Run these commands in a terminal on the host. They restart openHAB.
             </f7-block>
             <f7-block strong>
               <pre class="setup-command">{{ key.setupCommand }}</pre>
@@ -168,7 +182,7 @@
       <f7-preloader />
     </f7-block>
 
-    <secrets-setup v-if="setupOpened" @closed="onSetupClosed" />
+    <secrets-setup v-if="setupProvider" :provider="setupProvider" @closed="onSetupClosed" />
   </f7-page>
 </template>
 
@@ -190,7 +204,7 @@ import { showAlertDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
 import { getBackendName, getServerErrorMessage, selectEncryptionProvider } from '@/js/secrets'
 import { showErrorDialog, showKeyActionDialog, showSoftwareKeyDialog } from '@/js/secrets-dialogs'
-import { enableSoftwareKey, getHttpsUrl, isPrivateConnection, saveRecoveryKey } from '@/js/secrets-setup'
+import { enableSoftwareKey, getHttpsUrl, isPrivateConnection, LOCAL, OPENBAO, OPENBAO_SERVICE, saveRecoveryKey } from '@/js/secrets-setup'
 import SecretsSetup from '@/components/secrets/secrets-setup.vue'
 
 export default {
@@ -202,22 +216,35 @@ export default {
     // the recovery key dialog shares its texts with the first-use wizard
     const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
     loadLocaleMessages('setup-wizard', mergeLocaleMessage)
-    return { t }
+    return { t, OPENBAO, OPENBAO_SERVICE }
   },
   data() {
     return {
       status: null,
       error: null,
       httpsUrl: null,
-      setupOpened: false
+      setupProvider: null
     }
   },
   computed: {
     isPrivate() {
       return isPrivateConnection(this.status)
     },
-    isSetUp() {
-      return !!selectEncryptionProvider(this.status)?.recoveryKeyShown
+    /**
+     * OpenBao is the way that openHAB leads to. Local Encryption is an add-on that the user installs, so it has a setup only then.
+     */
+    setups() {
+      const { encryptionKeys, encryptionProviders } = this.status
+      const isInstalled = (provider) => encryptionProviders.includes(provider) || encryptionKeys.some((key) => key.provider === provider)
+      return [
+        { provider: OPENBAO, name: 'OpenBao' },
+        { provider: LOCAL, name: 'Local Encryption' }
+      ]
+        .filter(({ provider }) => provider === OPENBAO || isInstalled(provider))
+        .map((setup) => ({
+          ...setup,
+          done: encryptionKeys.some((key) => key.provider === setup.provider && key.keyId && key.recoveryKeyShown)
+        }))
     },
     canEncrypt() {
       return selectEncryptionProvider(this.status) !== null
@@ -259,7 +286,7 @@ export default {
       }
     },
     onSetupClosed() {
-      this.setupOpened = false
+      this.setupProvider = null
       void this.load()
     },
     keyState(key) {

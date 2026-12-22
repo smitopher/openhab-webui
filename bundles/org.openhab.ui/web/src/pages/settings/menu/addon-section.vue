@@ -22,7 +22,9 @@ export default {
       if (this.expanded) return this.addonsInstalled
       return this.addonsInstalled.map((addon) => {
         const show =
-          addon.type === 'persistence' || this.addonsServices.findIndex((as) => as.configDescriptionURI.split(':')[1] === addon.id) > -1
+          addon.type === 'persistence' ||
+          addon.type === 'secrets' ||
+          this.addonsServices.findIndex((as) => as.configDescriptionURI.split(':')[1] === addon.id) > -1
         return Object.assign({ hidden: !show }, addon)
       })
     }

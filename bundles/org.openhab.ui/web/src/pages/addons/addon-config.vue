@@ -15,6 +15,8 @@
       </f7-col>
     </f7-block>
 
+    <secrets-setup-button v-if="hasSecretsSetup" :provider="name" @closed="onSetupClosed" />
+
     <f7-block v-if="configDescription && config" form class="block-narrow">
       <f7-col>
         <config-sheet
@@ -151,15 +153,18 @@
 
 <script>
 import ConfigSheet from '@/components/config/config-sheet.vue'
+import SecretsSetupButton from '@/components/secrets/secrets-setup-button.vue'
 import cloneDeep from 'lodash/cloneDeep'
 import fastDeepEqual from 'fast-deep-equal/es6'
 import debounce from 'debounce'
 import { showToast } from '@/js/dialog-promises'
+import { LOCAL, OPENBAO } from '@/js/secrets-setup'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
   components: {
-    ConfigSheet
+    ConfigSheet,
+    SecretsSetupButton
   },
   props: {
     addonId: String,
@@ -190,6 +195,9 @@ export default {
     },
     name() {
       return this.addonId.split('-')[1]
+    },
+    hasSecretsSetup() {
+      return this.type === 'secrets' && [LOCAL, OPENBAO].includes(this.name)
     }
   },
   watch: {
@@ -241,6 +249,19 @@ export default {
       this.dirty = false
       this.f7router.back()
     },
+    loadConfig() {
+      return this.$oh.api
+        .get('/rest/addons/' + this.strippedAddonId + '/config' + (this.serviceId ? '?serviceId=' + this.serviceId : ''))
+        .then((data) => {
+          this.originalConfig = data
+          this.config = cloneDeep(data)
+          this.configLoaded = true
+        })
+    },
+    onSetupClosed() {
+      // the setup can have changed the settings, and a save must not bring the old ones back
+      if (this.configDescription) this.loadConfig()
+    },
     onPageAfterIn() {
       if (window) {
         window.addEventListener('keydown', this.keyDown)
@@ -276,13 +297,7 @@ export default {
       if (configDescriptionURI) {
         this.$oh.api.get('/rest/config-descriptions/' + configDescriptionURI).then((data2) => {
           this.configDescription = data2
-          this.$oh.api
-            .get('/rest/addons/' + this.strippedAddonId + '/config' + (this.serviceId ? '?serviceId=' + this.serviceId : ''))
-            .then((data3) => {
-              this.originalConfig = data3
-              this.config = cloneDeep(data3)
-              this.configLoaded = true
-            })
+          this.loadConfig()
         })
       }
       if (Array.isArray(this.addon.loggerPackages)) {

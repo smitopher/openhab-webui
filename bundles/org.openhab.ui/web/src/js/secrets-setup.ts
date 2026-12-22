@@ -16,6 +16,7 @@ export const LOCAL = 'local'
 
 const SECRETS_SERVICE = 'org.openhab.secrets'
 const PLATFORM_SERVICE = 'org.openhab.secrets.platform'
+export const OPENBAO_SERVICE = 'org.openhab.secrets.openbao'
 const POLL_INTERVAL = 1000
 /** The first start of OpenBao downloads the program, which takes minutes on a slow connection. */
 const SETUP_TIMEOUT = 10 * 60 * 1000
@@ -23,6 +24,9 @@ const SETUP_TIMEOUT = 10 * 60 * 1000
 const OUTAGE_TIMEOUT = 60 * 1000
 /** After a start, openHAB loads the add-ons of its `addons` folder late, on a fast PC after 45 seconds. The store does not know them. */
 const ADDONS_FOLDER_TIMEOUT = 3 * 60 * 1000
+
+/** openHAB applies new settings after it answered, so the state right after a change can still be the old one. */
+const SETTINGS_DELAY = 3 * 1000
 
 /** The translation function of a component that loaded the messages of `setup-wizard` */
 export type Translate = (key: string) => string
@@ -46,6 +50,7 @@ export function getSetupStage(status: api.SecretsStatusDto, provider: string): S
   // the parts of an add-on start one after another
   if (!key) return status.encryptionProviders?.includes(provider) ? 'starting' : 'missing'
   if (key.keyId) return key.recoveryKeyShown ? 'ready' : 'recovery-key'
+  // with a problem, the commands are the way to solve it, and the wizard shows both
   if (key.problem) return 'problem'
   if (key.setupCommand) return 'commands'
   if (key.starting) return 'starting'
@@ -92,16 +97,18 @@ function isOutage(err: unknown): boolean {
  * replaces a key.
  *
  * @param onStatus called with each new state
+ * @param isInstalled whether the add-on is known to be installed, so that its absence is only a restart
  * @returns the last state. Its stage is `starting` or `missing` if the add-on is still not ready after ten minutes.
  */
 export async function prepareProvider(
   provider: string,
   onStatus: (status: api.SecretsStatusDto) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  isInstalled = false
 ): Promise<api.SecretsStatusDto> {
   const deadline = Date.now() + SETUP_TIMEOUT
   let failingSince: number | null = null
-  let installed = false
+  let installed = isInstalled
   let notInStoreSince: number | null = null
   let created = false
   for (;;) {
@@ -140,6 +147,110 @@ export async function prepareProvider(
     }
     await sleep(POLL_INTERVAL, signal)
   }
+}
+
+/** Where OpenBao runs: on the openHAB host, or on a server that the user manages. */
+export type OpenBaoMode = 'embedded' | 'external'
+
+export interface ExternalServer {
+  url: string
+  caCertificate: string
+  namespace: string
+  roleId: string
+  /** Empty to keep the login that openHAB has */
+  wrappingToken: string
+}
+
+export type OpenBaoTarget = { mode: 'embedded' } | ({ mode: 'external' } & ExternalServer)
+
+/** The settings of the add-on that the wizard changes. Without a mode, the add-on runs its embedded server. */
+export interface OpenBaoSettings extends ExternalServer {
+  mode: OpenBaoMode
+}
+
+export async function getOpenBaoSettings(): Promise<OpenBaoSettings> {
+  const config = (await api.getServiceConfig({ serviceId: OPENBAO_SERVICE })) ?? {}
+  const text = (name: string) => (typeof config[name] === 'string' ? config[name] : '')
+  return {
+    mode: config.mode === 'external' ? 'external' : 'embedded',
+    url: text('url'),
+    caCertificate: text('caCertificate'),
+    namespace: text('namespace'),
+    roleId: text('roleId'),
+    wrappingToken: text('wrappingToken')
+  }
+}
+
+// the server keeps a setting that is not in the request, and removes one that is null
+async function saveOpenBaoSettings(settings: OpenBaoTarget): Promise<void> {
+  const body = Object.fromEntries(Object.entries(settings as Record<string, string>).map(([name, value]) => [name, value.trim() || null]))
+  await api.updateServiceConfig({ serviceId: OPENBAO_SERVICE, body })
+}
+
+/** Whether two addresses name the same server */
+export function isSameServer(a: string, b: string): boolean {
+  const normalize = (url: string) => url.trim().replace(/\/$/, '').toLowerCase()
+  return normalize(a) === normalize(b)
+}
+
+/**
+ * Whether the target is another OpenBao server than the one that openHAB uses now. Secrets do not move between servers.
+ */
+export function isOtherServer(current: OpenBaoSettings, target: OpenBaoTarget): boolean {
+  if (current.mode !== target.mode) return true
+  return target.mode === 'external' && !isSameServer(current.url, target.url)
+}
+
+/**
+ * Changes where OpenBao runs, and waits until openHAB can use it or needs the user. If openHAB cannot use the new server but could use the
+ * earlier one, it returns to the earlier settings.
+ *
+ * @throws Error if openHAB cannot use the server, with the reason for the user
+ */
+export async function connectOpenBao(
+  target: OpenBaoTarget,
+  onStatus: (status: api.SecretsStatusDto) => void,
+  signal: AbortSignal
+): Promise<api.SecretsStatusDto> {
+  const before = (await api.getSecretsStatus())!
+  const stage = getSetupStage(before, OPENBAO)
+  const settings = await getOpenBaoSettings()
+  signal.throwIfAborted()
+  const isInstalled = stage !== 'missing' && stage !== 'no-hardware'
+  if (target.mode === 'embedded' && settings.mode === 'embedded') return await prepareProvider(OPENBAO, onStatus, signal)
+
+  await saveOpenBaoSettings(target)
+  await sleep(SETTINGS_DELAY, signal)
+  const status = await prepareProvider(OPENBAO, onStatus, signal, isInstalled)
+  const problem = await getConnectionProblem(target, status)
+  signal.throwIfAborted()
+  if (!problem) return status
+
+  if (stage !== 'ready' && stage !== 'recovery-key') {
+    // openHAB cannot use the token again
+    if (target.mode === 'external' && target.wrappingToken) await saveOpenBaoSettings({ ...target, wrappingToken: '' })
+    throw new Error(problem)
+  }
+  await saveOpenBaoSettings({ ...settings, wrappingToken: '' })
+  throw new Error(`${problem} openHAB uses the earlier settings again.`)
+}
+
+// a problem can end with a message of the server
+function sentence(text: string): string {
+  return text.endsWith('.') ? text : `${text}.`
+}
+
+async function getConnectionProblem(target: OpenBaoTarget, status: api.SecretsStatusDto): Promise<string | null> {
+  const stage = getSetupStage(status, OPENBAO)
+  const key = status.encryptionKeys.find((k) => k.provider === OPENBAO)
+  if (stage === 'commands' || (stage === 'problem' && key?.setupCommand)) return null
+  if (stage === 'problem') return sentence(key?.problem ?? 'openHAB cannot use OpenBao. The log viewer says why')
+  if (stage !== 'ready' && stage !== 'recovery-key') return 'OpenBao is still not ready. The log viewer can say why.'
+  // the add-on removes a token that worked, and otherwise continues with the login that it had
+  if (target.mode === 'external' && target.wrappingToken && (await getOpenBaoSettings()).wrappingToken) {
+    return 'OpenBao did not accept the wrapping token. It works only once and for a short time, so ask for a new one.'
+  }
+  return null
 }
 
 /**
@@ -217,7 +328,8 @@ export interface SecretsSetup {
   /** Why the setup stopped, as plain text */
   error: Ref<string | null>
   load: (provider: string) => Promise<void>
-  run: (provider: string) => Promise<void>
+  /** With a target, the setup first changes where OpenBao runs */
+  run: (provider: string, target?: OpenBaoTarget) => Promise<void>
   save: (provider: string) => Promise<void>
   cancel: () => void
 }
@@ -260,13 +372,13 @@ export function useSecretsSetup(t: Translate): SecretsSetup {
     if (!signal.aborted) await load(provider)
   }
 
-  const run = async (provider: string) => {
+  const run = async (provider: string, target?: OpenBaoTarget) => {
     if (running.value) return
     const { signal } = controller
     running.value = true
     error.value = null
     try {
-      const last = await prepareProvider(provider, show(provider), signal)
+      const last = await (target ? connectOpenBao(target, show(provider), signal) : prepareProvider(provider, show(provider), signal))
       const reached = getSetupStage(last, provider)
       if (reached === 'recovery-key' || reached === 'ready') await chooseEncryptionProvider(provider)
       signal.throwIfAborted()

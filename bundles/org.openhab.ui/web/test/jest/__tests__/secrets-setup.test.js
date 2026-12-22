@@ -1,13 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createI18n } from 'vue-i18n'
 
 import * as api from '@/api'
 import en from '@/assets/i18n/setup-wizard/en.json'
+import SecretsSetup from '@/components/secrets/secrets-setup.vue'
 import SecretsSetupFirstUse from '@/components/secrets/secrets-setup-first-use.vue'
 import { ApiError } from '@/js/hey-api'
 import { selectEncryptionProvider } from '@/js/secrets'
 import { showErrorDialog, showHttpsNeededDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
-import { chooseEncryptionProvider, getSetupStage, prepareProvider, saveRecoveryKey } from '@/js/secrets-setup'
+import { chooseEncryptionProvider, connectOpenBao, getSetupStage, prepareProvider, saveRecoveryKey } from '@/js/secrets-setup'
 
 vi.mock('@/api', () => ({
   getSecretsStatus: vi.fn(),
@@ -17,9 +19,11 @@ vi.mock('@/api', () => ({
   getServiceConfig: vi.fn(),
   updateServiceConfig: vi.fn()
 }))
+vi.mock('@/js/i18n', () => ({ loadLocaleMessages: vi.fn() }))
 vi.mock('@/js/dialog-promises', () => ({ showAlertDialog: vi.fn(), showToast: vi.fn() }))
 vi.mock('@/js/secrets-dialogs', () => ({
   showErrorDialog: vi.fn(),
+  showSoftwareKeyDialog: vi.fn(),
   showHttpsNeededDialog: vi.fn(),
   showKeyActionDialog: vi.fn(),
   showRecoveryKeyDialog: vi.fn()
@@ -143,6 +147,209 @@ it('records the choice and keeps the other settings', async () => {
   expect(api.updateServiceConfig).toHaveBeenCalledExactlyOnceWith({
     serviceId: 'org.openhab.secrets',
     body: { defaultProvider: 'openbao', defaultEncryptionProvider: 'openbao' }
+  })
+})
+
+describe('connectOpenBao', () => {
+  const EXTERNAL = {
+    mode: 'external',
+    url: 'https://bao.example.org:8200',
+    caCertificate: '',
+    namespace: '',
+    roleId: 'role-1',
+    wrappingToken: 'wrap-1'
+  }
+  const EMBEDDED_READY = status([key({ keyId: '1', recoveryKeyShown: true })])
+  const EXTERNAL_READY = status([key({ keyId: '2', recoveryKeyShown: true })])
+  const REFUSED = status([key({ problem: 'invalid role id' })])
+  let config
+  beforeEach(() => {
+    config = {}
+    api.getServiceConfig.mockImplementation(async () => ({ ...config }))
+    api.updateServiceConfig.mockImplementation(async ({ body }) => {
+      for (const [name, value] of Object.entries(body)) {
+        if (value === null) delete config[name]
+        else config[name] = value
+      }
+    })
+  })
+  const connect = async (target) => {
+    const result = connectOpenBao(target, () => {}, new AbortController().signal)
+    result.catch(() => {})
+    await vi.runAllTimersAsync()
+    return result
+  }
+  /** The add-on removes a token that it used */
+  const useToken = () =>
+    api.getSecretsStatus.mockImplementationOnce(async () => {
+      delete config.wrappingToken
+      return EXTERNAL_READY
+    })
+
+  it('saves the external server and leaves out empty settings', async () => {
+    config = { port: 8210, caCertificate: 'old' }
+    answers(EMBEDDED_READY, STARTING)
+    useToken()
+    expect(await connect(EXTERNAL)).toBe(EXTERNAL_READY)
+    expect(config).toEqual({ port: 8210, mode: 'external', url: EXTERNAL.url, roleId: 'role-1' })
+  })
+  it('does not trust the state right after the change', async () => {
+    answers(EMBEDDED_READY)
+    const result = connectOpenBao(EXTERNAL, () => {}, new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.getSecretsStatus).toHaveBeenCalledTimes(1)
+    useToken()
+    await vi.runAllTimersAsync()
+    expect(await result).toBe(EXTERNAL_READY)
+  })
+  it('does not install the add-on again while it restarts', async () => {
+    answers(EMBEDDED_READY, NONE, STARTING)
+    useToken()
+    await connect(EXTERNAL)
+    expect(api.installAddonById).not.toHaveBeenCalled()
+  })
+  it('installs a missing add-on after it saved the settings', async () => {
+    api.installAddonById.mockImplementation(async () => expect(config.mode).toBe('external'))
+    answers(NONE, NONE)
+    useToken()
+    await connect(EXTERNAL)
+    expect(api.installAddonById).toHaveBeenCalledTimes(1)
+  })
+  it('returns to the earlier server if the new one does not work', async () => {
+    config = { mode: 'external', url: 'https://old', roleId: 'old', namespace: 'ns' }
+    answers(EXTERNAL_READY, STARTING, REFUSED)
+    await expect(connect(EXTERNAL)).rejects.toThrow('invalid role id. openHAB uses the earlier settings again.')
+    expect(config).toEqual({ mode: 'external', url: 'https://old', roleId: 'old', namespace: 'ns' })
+  })
+  it('keeps the new settings, but not the used token, if nothing worked before', async () => {
+    answers(REFUSED, REFUSED)
+    const result = connect(EXTERNAL)
+    await expect(result).rejects.toThrow(/^invalid role id\.$/)
+    expect(config).toEqual({ mode: 'external', url: EXTERNAL.url, roleId: 'role-1' })
+  })
+  it('reports a refused token although the earlier login still works', async () => {
+    config = { mode: 'external', url: EXTERNAL.url, roleId: 'role-1' }
+    answers(EXTERNAL_READY, EXTERNAL_READY)
+    await expect(connect(EXTERNAL)).rejects.toThrow('did not accept the wrapping token')
+    expect(config.wrappingToken).toBeUndefined()
+  })
+  it('leaves the login to root when only root can store it', async () => {
+    const COMMANDS = status([key({ setupCommand: 'sudo x' })])
+    answers(EMBEDDED_READY, COMMANDS)
+    expect(await connect({ ...EXTERNAL, wrappingToken: '' })).toBe(COMMANDS)
+    expect(config.mode).toBe('external')
+  })
+  it('returns to the embedded server, and changes nothing if it is in use', async () => {
+    answers(EMBEDDED_READY, EMBEDDED_READY)
+    await connect({ mode: 'embedded' })
+    expect(api.updateServiceConfig).not.toHaveBeenCalled()
+    config = { mode: 'external', url: 'https://old', roleId: 'old' }
+    answers(EXTERNAL_READY, EMBEDDED_READY)
+    await connect({ mode: 'embedded' })
+    expect(config).toEqual({ mode: 'embedded', url: 'https://old', roleId: 'old' })
+  })
+})
+
+describe('SecretsSetup', () => {
+  const Button = {
+    props: ['text', 'disabled'],
+    emits: ['click'],
+    template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ text }}</button>'
+  }
+  const Item = {
+    props: ['title', 'value'],
+    emits: ['change'],
+    template: '<label :data-value="value" @click="$emit(\'change\')">{{ title }}</label>'
+  }
+  const Input = {
+    props: ['label', 'value'],
+    emits: ['update:value'],
+    template: '<input :aria-label="label" :value="value" @input="$emit(\'update:value\', $event.target.value)">'
+  }
+  const slot = { template: '<div><slot /></div>' }
+  const show = async (provider) => {
+    const stubs = { 'f7-button': Button, 'f7-list-item': Item, 'f7-list-input': Input, 'f7-preloader': true }
+    for (const name of ['popup', 'page', 'navbar', 'nav-right', 'link', 'block', 'block-title', 'block-footer', 'list'])
+      stubs[`f7-${name}`] = slot
+    const wrapper = mount(SecretsSetup, { props: { provider }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en' })] } })
+    await flushPromises()
+    return wrapper
+  }
+  const press = (wrapper, text) =>
+    wrapper
+      .findAll('button')
+      .find((b) => b.text() === text)
+      .trigger('click')
+  const field = (wrapper, label) => wrapper.find(`input[aria-label="${label}"]`)
+  const showServer = async () => {
+    const wrapper = await show('openbao')
+    await press(wrapper, 'Next')
+    await wrapper.find('[data-value="external"]').trigger('click')
+    await press(wrapper, 'Next')
+    return wrapper
+  }
+  beforeEach(() => api.getServiceConfig.mockResolvedValue({}))
+
+  it('asks first where OpenBao runs and does not offer Local Encryption', async () => {
+    answers(READY)
+    const wrapper = await show('openbao')
+    await press(wrapper, 'Next')
+    expect(wrapper.findAll('label').map((l) => l.text())).toEqual(['On this openHAB host', 'On my own server'])
+    expect(wrapper.text()).not.toContain('Local Encryption')
+    expect(wrapper.text()).not.toContain('do not move')
+  })
+  it('warns before openHAB leaves a server with secrets', async () => {
+    answers(READY)
+    expect((await showServer()).text()).toContain('Your secrets do not move')
+    answers(NONE)
+    expect((await showServer()).text()).not.toContain('Your secrets do not move')
+  })
+  it('does not connect without a token, and says why', async () => {
+    answers(NONE)
+    const wrapper = await showServer()
+    await field(wrapper, 'Address').setValue('https://bao')
+    await field(wrapper, 'Role ID').setValue('role-1')
+    await press(wrapper, 'Connect')
+    expect(wrapper.text()).toContain('Enter the wrapping token')
+    expect(api.updateServiceConfig).not.toHaveBeenCalled()
+  })
+  it('asks for no token over a connection that others can read', async () => {
+    answers({ ...NONE, privateConnection: false })
+    const wrapper = await showServer()
+    expect(field(wrapper, 'Wrapping token').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Open openHAB with HTTPS')
+    expect(
+      wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Connect')
+        .attributes('disabled')
+    ).toBeDefined()
+  })
+  it('asks for no token when only root can store the login', async () => {
+    answers({ ...NONE, platformBackend: 'systemd-creds', privateConnection: false })
+    const wrapper = await showServer()
+    expect(field(wrapper, 'Wrapping token').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Only an administrator of this host')
+    expect(
+      wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Connect')
+        .attributes('disabled')
+    ).toBeUndefined()
+  })
+  it('sets up Local Encryption without a question about a server', async () => {
+    const local = (values) => status([key({ provider: 'local', writable: true, ...values })], { defaultEncryptionProvider: 'openbao' })
+    answers(local(), local(), local({ keyId: '1', recoveryKeyShown: true }))
+    const wrapper = await show('local')
+    expect(wrapper.text()).toContain('no longer with OpenBao')
+    await press(wrapper, 'Set up')
+    await vi.runAllTimersAsync()
+    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'local' })
+    expect(api.updateServiceConfig).toHaveBeenCalledExactlyOnceWith({
+      serviceId: 'org.openhab.secrets',
+      body: { defaultEncryptionProvider: 'local' }
+    })
+    expect(wrapper.text()).toContain('Local Encryption is ready')
   })
 })
 

@@ -9,6 +9,7 @@
         @save="save()"
         :f7router />
     </f7-navbar>
+    <secrets-setup-button v-if="serviceId === OPENBAO_SERVICE" :provider="OPENBAO" @closed="loadConfig" />
     <f7-block v-if="configDescriptions && config" form class="block-narrow">
       <f7-col>
         <config-sheet
@@ -29,12 +30,15 @@ import fastDeepEqual from 'fast-deep-equal/es6'
 import cloneDeep from 'lodash/cloneDeep'
 
 import ConfigSheet from '@/components/config/config-sheet.vue'
+import SecretsSetupButton from '@/components/secrets/secrets-setup-button.vue'
 import { showToast } from '@/js/dialog-promises'
+import { OPENBAO, OPENBAO_SERVICE } from '@/js/secrets-setup'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
   components: {
-    ConfigSheet
+    ConfigSheet,
+    SecretsSetupButton
   },
   props: {
     serviceId: String,
@@ -42,7 +46,7 @@ export default {
   },
   setup() {
     const { dirty, dirtyIndicator } = useDirty('service-settings-page')
-    return { dirty, dirtyIndicator }
+    return { dirty, dirtyIndicator, OPENBAO, OPENBAO_SERVICE }
   },
   data() {
     return {
@@ -75,6 +79,17 @@ export default {
       this.dirty = false
       this.f7router.back()
     },
+    loadConfig() {
+      this.loading = true
+      this.$oh.api.get('/rest/services/' + this.serviceId + '/config').then((data) => {
+        this.config = data
+        this.savedConfig = cloneDeep(this.config)
+        this.dirty = false
+        nextTick(() => {
+          this.loading = false
+        })
+      })
+    },
     onPageAfterIn() {
       if (window) {
         window.addEventListener('keydown', this.keyDown)
@@ -101,13 +116,7 @@ export default {
         this.$oh.api.get('/rest/config-descriptions/' + this.service.configDescriptionURI).then((data2) => {
           this.configDescriptions = data2
 
-          this.$oh.api.get('/rest/services/' + this.serviceId + '/config').then((data3) => {
-            this.config = data3
-            this.savedConfig = cloneDeep(this.config)
-            nextTick(() => {
-              this.loading = false
-            })
-          })
+          this.loadConfig()
         })
       }
     })
