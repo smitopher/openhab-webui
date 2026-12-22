@@ -264,7 +264,14 @@ import { f7 } from 'framework7-vue'
 
 import * as api from '@/api'
 import { showToast } from '@/js/dialog-promises'
-import { encryptParameters, isPasswordParameter, isPlaintext, selectEncryptionProvider } from '@/js/secrets'
+import {
+  containsReference,
+  encryptParameters,
+  expectsEncryption,
+  isPasswordParameter,
+  isPlaintext,
+  selectEncryptionProvider
+} from '@/js/secrets'
 
 export default {
   props: {
@@ -296,8 +303,13 @@ export default {
         ? {
             isAvailable: () => this.encryptionOffer !== null,
             isSaved: (name) => this.configuration[name] === this.originalConfiguration[name],
+            isMissing: this.isEncryptionMissing,
             encrypts: this.encrypts,
-            setEncrypts: this.setEncrypts
+            setEncrypts: this.setEncrypts,
+            savesPlaintext: (name) => this.plaintextChoices[name] === true,
+            setSavesPlaintext: (name, on) => {
+              this.plaintextChoices[name] = on
+            }
           }
         : null
     }
@@ -315,6 +327,11 @@ export default {
       // to prevent Vue from unmounting the field out from under the user's cursor.
       retainedKeys: [],
       encryptionOffer: null,
+      // Whether an add-on manages a key on this host. Without an offer, the key does not work.
+      encryptionExpected: false,
+      encryptionLoaded: false,
+      // The password parameters that the user wants to save in plaintext although encryption was expected
+      plaintextChoices: {},
       // The choice of the user for each password parameter
       encryptionChoices: {},
       // The configuration as it was before the user edited it. A plaintext password in it stays as it is unless the user decides otherwise.
@@ -459,6 +476,7 @@ export default {
     },
     resetEncryption() {
       this.encryptionChoices = {}
+      this.plaintextChoices = {}
       this.originalConfiguration = { ...this.configuration }
     },
     passwordParameters() {
@@ -469,21 +487,43 @@ export default {
      */
     async loadEncryptionOffer() {
       try {
-        this.encryptionOffer = selectEncryptionProvider(await api.getSecretsStatus())
+        const status = await api.getSecretsStatus()
+        this.encryptionOffer = selectEncryptionProvider(status)
+        this.encryptionExpected = expectsEncryption(status)
       } catch (err) {
         if (err.response?.status !== 404) throw err
       }
+      this.encryptionLoaded = true
     },
     encrypts(name) {
       if (!this.encryptionOffer) return false
-      return this.encryptionChoices[name] ?? (this.encryptionOffer.ready && this.configuration[name] !== this.originalConfiguration[name])
+      return (
+        this.encryptionChoices[name] ??
+        ((this.encryptionOffer.ready || containsReference(this.originalConfiguration[name])) && this.isChanged(name))
+      )
+    },
+    isChanged(name) {
+      return this.configuration[name] !== this.originalConfiguration[name]
+    },
+    /**
+     * Checks whether the user expects that a new password is encrypted, but openHAB cannot do it now.
+     */
+    isEncryptionMissing(name) {
+      return (
+        this.encryptionLoaded &&
+        !this.encryptionOffer &&
+        this.isChanged(name) &&
+        isPlaintext(this.configuration[name]) &&
+        (this.encryptionExpected || containsReference(this.originalConfiguration[name]))
+      )
     },
     setEncrypts(name, on) {
       this.encryptionChoices[name] = on
     },
     /**
      * Encrypts the passwords for which the user wants it.
-     * The page must not save the configuration if this fails, because it would save a password in plaintext.
+     * The page must not save the configuration if this fails, because it would save a password in plaintext. It fails
+     * also if openHAB cannot encrypt now, until the user chooses to save the password in plaintext.
      *
      * @param {string} uid the final UID of the Thing or channel
      * @returns {Promise<Object>} the changed parameters
@@ -492,9 +532,14 @@ export default {
       const plaintext = this.passwordParameters()
         .map((p) => p.name)
         .filter((name) => isPlaintext(this.configuration[name]))
-      if (plaintext.some((name) => this.configuration[name] !== this.originalConfiguration[name])) {
+      if (plaintext.some((name) => this.isChanged(name))) {
         // the user can save before the answer arrives, and a lost answer must not lead to a password in plaintext
         await this.encryptionRequest.catch(() => this.loadEncryptionOffer())
+      }
+      if (plaintext.some((name) => this.isEncryptionMissing(name) && !this.plaintextChoices[name])) {
+        throw new Error(
+          'openHAB cannot encrypt now. Settings → Secrets shows why. To save the password anyway, turn on "Save without encryption".'
+        )
       }
       const names = plaintext.filter((name) => this.encrypts(name))
       if (!names.length) return {}

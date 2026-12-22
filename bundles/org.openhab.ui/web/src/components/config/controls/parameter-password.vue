@@ -13,7 +13,7 @@
     </ul>
     <template v-else>
       <parameter-text v-bind="$props" @input="(value) => $emit('input', value)" />
-      <ul v-if="previousReference || offersEncryption">
+      <ul v-if="previousReference || offersEncryption || missesEncryption">
         <f7-list-item v-if="previousReference">
           <template #title>
             <f7-link @click="keepPrevious">Keep the current password</f7-link>
@@ -22,6 +22,14 @@
         <f7-list-item v-if="offersEncryption" title="Encrypt when I save" :footer="encryptionFooter">
           <template #after>
             <f7-toggle :checked="encrypts" @toggle:change="(on) => passwordEncryption.setEncrypts(configDescription.name, on)" />
+          </template>
+        </f7-list-item>
+        <f7-list-item v-if="missesEncryption" title="Save without encryption" :footer="missingFooter">
+          <template #after>
+            <f7-toggle
+              color="red"
+              :checked="passwordEncryption.savesPlaintext(configDescription.name)"
+              @toggle:change="(on) => passwordEncryption.setSavesPlaintext(configDescription.name, on)" />
           </template>
         </f7-list-item>
       </ul>
@@ -71,6 +79,12 @@ export default {
     },
     offersEncryption() {
       return !this.readOnly && !this.configDescription.readOnly && isPlaintext(this.value) && this.passwordEncryption.isAvailable()
+    },
+    missesEncryption() {
+      return !this.readOnly && !this.configDescription.readOnly && this.passwordEncryption.isMissing(this.configDescription.name)
+    },
+    missingFooter() {
+      return 'openHAB cannot encrypt now. Settings → Secrets shows why. Without encryption, anyone who can read the configuration or a backup can read this password.'
     },
     encrypts() {
       return this.passwordEncryption.encrypts(this.configDescription.name)

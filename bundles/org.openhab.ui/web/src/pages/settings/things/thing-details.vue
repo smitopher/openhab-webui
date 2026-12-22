@@ -429,7 +429,7 @@ import { useDirty } from '@/pages/useDirty'
 
 import * as api from '@/api'
 import { showToast } from '@/js/dialog-promises'
-import { getServerErrorMessage } from '@/js/secrets'
+import { showErrorDialog } from '@/js/secrets-dialogs'
 
 export default {
   mixins: [FileDefinition],
@@ -724,7 +724,7 @@ export default {
           await nextTick()
         }
       } catch (err) {
-        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        await showErrorDialog(err, 'Not saved: cannot encrypt the password')
         return
       } finally {
         this.encrypting = false

@@ -38,6 +38,13 @@ export function isPlaintext(value: unknown): value is string {
   return typeof value === 'string' && value !== '' && !/\$\{(ENCRYPTED|SECRET):/.test(value)
 }
 
+/**
+ * Checks whether a value holds a reference to a secret or an encrypted value, alone or inside a longer text.
+ */
+export function containsReference(value: unknown): boolean {
+  return typeof value === 'string' && value !== '' && !isPlaintext(value)
+}
+
 export interface EncryptionOffer {
   provider: string
   /** Whether openHAB can encrypt with this provider now. Without a managed key, only an attempt can tell. */
@@ -55,6 +62,13 @@ export function selectEncryptionProvider(status: api.SecretsStatusDto): Encrypti
   if (usable) return { provider: usable.provider, ready: true, recoveryKeyShown: usable.recoveryKeyShown }
   const other = providers.find((provider) => !keys.some((key) => key.provider === provider))
   return other ? { provider: other, ready: false, recoveryKeyShown: true } : null
+}
+
+/**
+ * Checks whether the user expects encryption: an add-on manages a key on this host, even if the key does not work now.
+ */
+export function expectsEncryption(status: api.SecretsStatusDto): boolean {
+  return !!status.encryptionKeys?.length
 }
 
 /**
@@ -97,6 +111,7 @@ export function removeEncryptedValues(configuration: Configuration | undefined):
 
 /**
  * Returns the message that the server put into the body of an error response.
+ * Another server can write a part of it, so escape it before you put it into a dialog, which shows its text as HTML.
  */
 export async function getServerErrorMessage(err: unknown): Promise<string> {
   if (err instanceof ApiError) {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/api'
 import ConfigSheet from '@/components/config/config-sheet.vue'
 import ParameterPassword from '@/components/config/controls/parameter-password.vue'
+import { showAlertDialog } from '@/js/dialog-promises'
 import { ApiError } from '@/js/hey-api'
 import {
   encryptParameters,
@@ -13,9 +14,10 @@ import {
   removeEncryptedValues,
   selectEncryptionProvider
 } from '@/js/secrets'
+import { showErrorDialog } from '@/js/secrets-dialogs'
 
 vi.mock('@/api', () => ({ getSecretsStatus: vi.fn(), encryptSecret: vi.fn() }))
-vi.mock('@/js/dialog-promises', () => ({ showToast: vi.fn() }))
+vi.mock('@/js/dialog-promises', () => ({ showAlertDialog: vi.fn(), showToast: vi.fn() }))
 
 const REFERENCE = '${ENCRYPTED:local/v1:b5cf0504:abc}'
 const key = (values) => ({ provider: 'local', keyId: 'b5cf0504', recoveryKeyShown: true, writable: true, ...values })
@@ -83,6 +85,12 @@ it('reads the error message of the server', async () => {
   expect(await getServerErrorMessage(new ApiError('Forbidden', new Response('x', { status: 403 })))).toBe('Forbidden')
 })
 
+it('shows the error of a server as text and not as HTML', async () => {
+  const body = JSON.stringify({ error: { message: 'HTTP status 500: <img src=x onerror=alert(1)>' } })
+  await showErrorDialog(new ApiError('Error', new Response(body, { status: 503 })), 'Not saved')
+  expect(showAlertDialog).toHaveBeenCalledExactlyOnceWith('HTTP status 500: &lt;img src=x onerror=alert(1)&gt;', 'Not saved')
+})
+
 describe('ConfigSheet', () => {
   const parameters = [
     { name: 'password', label: 'Password', type: 'TEXT', context: 'password' },
@@ -119,6 +127,32 @@ describe('ConfigSheet', () => {
     wrapper.vm.updateParameter(parameters[0], 'correct-horse')
     await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('no key')
   })
+  it('saves no plaintext without the consent of the user if the key does not work', async () => {
+    api.getSecretsStatus.mockResolvedValue(status(['local'], [key({ keyId: undefined, problem: 'no token' })]))
+    const wrapper = await sheet({ host: 'x' })
+    expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(wrapper.vm.isEncryptionMissing('password')).toBe(true)
+    await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('cannot encrypt now')
+    wrapper.vm.plaintextChoices.password = true
+    expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
+  })
+  it('saves no plaintext in place of an encrypted value if no add-on runs', async () => {
+    api.getSecretsStatus.mockResolvedValue(status([], []))
+    const replaced = await sheet({ password: REFERENCE })
+    replaced.vm.updateParameter(parameters[0], 'correct-horse')
+    await expect(replaced.vm.encryptPasswords('a:b:c')).rejects.toThrow('cannot encrypt now')
+
+    const added = await sheet({})
+    added.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await added.vm.encryptPasswords('a:b:c')).toEqual({})
+  })
+  it('encrypts in place of a reference even if the state of the key is not known', async () => {
+    api.getSecretsStatus.mockResolvedValue(status(['openbao'], []))
+    const wrapper = await sheet({ password: REFERENCE })
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+  })
   it('waits for the state of the encryption', async () => {
     let answer
     api.getSecretsStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)))
@@ -154,7 +188,15 @@ describe('ConfigSheet', () => {
 })
 
 describe('ParameterPassword', () => {
-  const passwordEncryption = { isAvailable: () => true, isSaved: (name) => name === 'saved', encrypts: () => true, setEncrypts: vi.fn() }
+  const passwordEncryption = {
+    isAvailable: () => true,
+    isSaved: (name) => name === 'saved',
+    isMissing: (name) => name === 'missing',
+    encrypts: () => true,
+    setEncrypts: vi.fn(),
+    savesPlaintext: () => false,
+    setSavesPlaintext: vi.fn()
+  }
   const field = (value, props = {}) =>
     mount(ParameterPassword, {
       props: { value, configDescription: { name: 'password', label: 'Password', context: 'password' }, ...props },
@@ -178,6 +220,11 @@ describe('ParameterPassword', () => {
     const configDescription = { name: 'saved', label: 'Password', context: 'password' }
     expect(field('correct-horse', { configDescription }).text()).toContain('Older backups')
     expect(field('correct-horse').text()).not.toContain('Older backups')
+  })
+  it('asks before it saves a password that openHAB cannot encrypt now', () => {
+    const configDescription = { name: 'missing', label: 'Password', context: 'password' }
+    expect(field('correct-horse', { configDescription }).text()).toContain('Save without encryption')
+    expect(field('correct-horse').text()).not.toContain('Save without encryption')
   })
   it('does not offer changes of a read-only Thing', () => {
     expect(field(REFERENCE, { readOnly: true }).text()).not.toContain('Replace')

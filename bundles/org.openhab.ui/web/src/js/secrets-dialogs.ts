@@ -2,6 +2,14 @@ import { f7 } from 'framework7-vue'
 import escape from 'lodash/escape'
 
 import { showAlertDialog } from '@/js/dialog-promises'
+import { getServerErrorMessage } from '@/js/secrets'
+
+/**
+ * Shows the error of a server as plain text.
+ */
+export async function showErrorDialog(err: unknown, title: string): Promise<void> {
+  await showAlertDialog(escape(await getServerErrorMessage(err)), title)
+}
 
 /** The answers of the user. A field that the dialog did not ask for is empty. */
 export interface KeyActionAnswers {

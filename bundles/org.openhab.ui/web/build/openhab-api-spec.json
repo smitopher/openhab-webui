@@ -12084,6 +12084,9 @@
           },
           "setupCommand": {
             "type": "string"
+          },
+          "exposed": {
+            "type": "boolean"
           }
         }
       },

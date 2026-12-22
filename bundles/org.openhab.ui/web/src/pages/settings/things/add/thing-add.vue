@@ -58,8 +58,8 @@ import ConfigSheet from '@/components/config/config-sheet.vue'
 import ThingGeneralSettings from '@/components/thing/thing-general-settings.vue'
 import { validateThingUID } from '@/components/thing/thing-helpers'
 import { showToast } from '@/js/dialog-promises'
-import { showEncryptedValuesRemoved } from '@/js/secrets-dialogs'
-import { getServerErrorMessage, removeEncryptedValues } from '@/js/secrets'
+import { showEncryptedValuesRemoved, showErrorDialog } from '@/js/secrets-dialogs'
+import { removeEncryptedValues } from '@/js/secrets'
 
 export default {
   props: {
@@ -181,7 +181,7 @@ export default {
       try {
         configuration = { ...this.thing.configuration, ...(await this.$refs.parameters.encryptPasswords(this.thing.UID)) }
       } catch (err) {
-        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        await showErrorDialog(err, 'Not saved: cannot encrypt the password')
         return
       }
 

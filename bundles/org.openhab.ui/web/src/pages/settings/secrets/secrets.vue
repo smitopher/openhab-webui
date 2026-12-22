@@ -69,7 +69,7 @@
           </f7-list>
         </template>
 
-        <f7-list v-if="status.encryptionKeys.length && !status.privateConnection" media-list>
+        <f7-list v-if="status.encryptionKeys.length && !isPrivate" media-list>
           <f7-list-item
             title="Recovery key, restore and reset need HTTPS"
             :footer="
@@ -94,7 +94,15 @@
                 <f7-icon :f7="keyState(key).icon" :color="keyState(key).color" />
               </template>
             </f7-list-item>
-            <template v-if="status.privateConnection">
+            <f7-list-item
+              v-if="key.exposed"
+              title="An older backup can still open this key"
+              footer="The software backend protected it before. Make a new key, and then enter the passwords of your Things again.">
+              <template #media>
+                <f7-icon f7="exclamationmark_triangle_fill" color="orange" />
+              </template>
+            </f7-list-item>
+            <template v-if="isPrivate">
               <f7-list-item
                 v-if="key.keyId && !key.recoveryKeyShown"
                 link
@@ -122,7 +130,11 @@
                   link
                   no-chevron
                   title="Make a new key"
-                  footer="Only when the recovery key is lost. Every encrypted password stops working"
+                  :footer="
+                    key.exposed
+                      ? 'Older backups then no longer open your passwords. Every encrypted password stops working'
+                      : 'Only when the recovery key is lost. Every encrypted password stops working'
+                  "
                   @click="resetKey(key)">
                   <template #media>
                     <f7-icon f7="trash" color="red" />
@@ -168,7 +180,7 @@ import * as api from '@/api'
 import copyToClipboard from '@/js/clipboard'
 import { showAlertDialog, showToast } from '@/js/dialog-promises'
 import { getServerErrorMessage, selectEncryptionProvider } from '@/js/secrets'
-import { showConfirmationWordDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
+import { showConfirmationWordDialog, showErrorDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
 
 const PLATFORM_SERVICE = 'org.openhab.secrets.platform'
 
@@ -191,6 +203,13 @@ export default {
     }
   },
   computed: {
+    /**
+     * Whether nobody on the network can read what the user types. The server knows only its own connection, and a reverse proxy on the
+     * same host can hide that the browser uses plain HTTP.
+     */
+    isPrivate() {
+      return this.status.privateConnection && window.isSecureContext
+    },
     canEncrypt() {
       return selectEncryptionProvider(this.status) !== null
     },
@@ -246,7 +265,7 @@ export default {
       try {
         await action()
       } catch (err) {
-        await showAlertDialog(await getServerErrorMessage(err), title)
+        await showErrorDialog(err, title)
       }
       await this.load()
     },

@@ -1322,6 +1322,7 @@ export type EncryptionKeyDto = {
     writable: boolean;
     problem: string;
     setupCommand: string;
+    exposed: boolean;
 };
 
 export type EncryptionKeyRequestDto = {

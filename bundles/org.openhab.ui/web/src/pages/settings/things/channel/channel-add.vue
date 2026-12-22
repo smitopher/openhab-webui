@@ -52,7 +52,7 @@ import ConfigSheet from '@/components/config/config-sheet.vue'
 import ChannelGeneralSettings from '@/pages/settings/things/channel/channel-general-settings.vue'
 import { f7, theme } from 'framework7-vue'
 import { backFromCurrentRoute } from '@/js/navigation'
-import { getServerErrorMessage } from '@/js/secrets'
+import { showErrorDialog } from '@/js/secrets-dialogs'
 
 export default {
   components: {
@@ -118,7 +118,7 @@ export default {
       try {
         configuration = { ...this.config, ...(await this.$refs.configSheet?.encryptPasswords(this.thing.UID + ':' + this.channel.id)) }
       } catch (err) {
-        f7.dialog.alert(await getServerErrorMessage(err), 'Not saved: cannot encrypt the password')
+        await showErrorDialog(err, 'Not saved: cannot encrypt the password')
         return
       }
       let finalChannel = Object.assign({}, this.channel, {
