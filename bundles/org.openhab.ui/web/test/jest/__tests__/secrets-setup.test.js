@@ -92,6 +92,16 @@ describe('prepareProvider', () => {
     expect(api.installAddonById).toHaveBeenCalledExactlyOnceWith({ addonId: 'secrets-openbao' })
     expect(api.createEncryptionKey).not.toHaveBeenCalled()
   })
+  it('waits for an add-on that the store does not have, but not for long', async () => {
+    api.installAddonById.mockRejectedValue(httpError(404))
+    answers(NONE, NONE, STARTING, READY)
+    expect(await prepare()).toEqual(READY)
+    expect(api.installAddonById).toHaveBeenCalledTimes(1)
+    api.getSecretsStatus.mockResolvedValue(NONE)
+    await expect(prepare()).rejects.toThrow('The add-on store does not have')
+    api.installAddonById.mockRejectedValue(httpError(500))
+    await expect(prepare()).rejects.toThrow(ApiError)
+  })
   it('creates a missing key but never touches one that exists', async () => {
     const local = (values) => status([key({ provider: 'local', writable: true, ...values })])
     answers(local(), local({ keyId: '1' }))

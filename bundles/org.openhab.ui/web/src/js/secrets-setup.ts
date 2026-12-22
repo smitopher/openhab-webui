@@ -21,6 +21,8 @@ const POLL_INTERVAL = 1000
 const SETUP_TIMEOUT = 10 * 60 * 1000
 /** An installation can restart the REST API, so that it does not answer for a while. */
 const OUTAGE_TIMEOUT = 60 * 1000
+/** After a start, openHAB loads the add-ons of its `addons` folder late. The store does not know them. */
+const ADDONS_FOLDER_TIMEOUT = 60 * 1000
 
 /** The translation function of a component that loaded the messages of `setup-wizard` */
 export type Translate = (key: string) => string
@@ -100,6 +102,7 @@ export async function prepareProvider(
   const deadline = Date.now() + SETUP_TIMEOUT
   let failingSince: number | null = null
   let installed = false
+  let notInStoreSince: number | null = null
   let created = false
   for (;;) {
     let status: api.SecretsStatusDto | null = null
@@ -115,8 +118,18 @@ export async function prepareProvider(
       onStatus(status)
       const stage = getSetupStage(status, provider)
       if (stage === 'missing') {
-        if (!installed) await api.installAddonById({ addonId: `secrets-${provider}` })
+        if (!installed) {
+          try {
+            await api.installAddonById({ addonId: `secrets-${provider}` })
+          } catch (err) {
+            if (!(err instanceof ApiError) || err.response.status !== 404) throw err
+            notInStoreSince = Date.now()
+          }
+        }
         installed = true
+        if (notInStoreSince !== null && Date.now() - notInStoreSince > ADDONS_FOLDER_TIMEOUT) {
+          throw new Error(`The add-on store does not have the add-on "secrets-${provider}".`)
+        }
       } else if (stage === 'no-key') {
         if (!created) await api.createEncryptionKey({ provider })
         created = true
