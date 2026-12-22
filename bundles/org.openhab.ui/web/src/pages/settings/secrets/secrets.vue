@@ -97,7 +97,7 @@
             <f7-list-item
               v-if="key.exposed"
               title="An older backup can still open this key"
-              footer="The software backend protected it before. Make a new key, and then enter the passwords of your Things again.">
+              footer="The software backend protected it before. Make a new key, and give your devices new passwords, because the backup also opens the old ones.">
               <template #media>
                 <f7-icon f7="exclamationmark_triangle_fill" color="orange" />
               </template>
@@ -132,7 +132,7 @@
                   title="Make a new key"
                   :footer="
                     key.exposed
-                      ? 'Older backups then no longer open your passwords. Every encrypted password stops working'
+                      ? 'Older backups then cannot open passwords that you encrypt later. Every encrypted password stops working'
                       : 'Only when the recovery key is lost. Every encrypted password stops working'
                   "
                   @click="resetKey(key)">
