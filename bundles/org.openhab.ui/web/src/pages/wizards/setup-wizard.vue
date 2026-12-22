@@ -199,6 +199,12 @@
         </f7-block>
       </f7-tab>
 
+      <!-- Secrets -->
+      <f7-tab id="secrets" @tab:show="handleTabShow">
+        <setup-wizard-tab-header :icon="wizardSteps.secrets.icon" :title="t('setupwizard.secrets.title')" step="secrets" />
+        <secrets-setup-first-use :active="currentStep === 'secrets'" :t @next="handler(next)" @skip="handler(skip)" />
+      </f7-tab>
+
       <!-- Intro steps explaining concepts -->
       <f7-tab v-for="introStep in wizardIntroStepKeys" :key="introStep" :id="introStep" @tab:show="handleTabShow">
         <setup-wizard-info
@@ -439,6 +445,7 @@ import { f7, theme } from 'framework7-vue'
 import { mapStores, mapWritableState } from 'pinia'
 
 import { useI18n } from 'vue-i18n'
+import * as api from '@/api'
 import { loadLocaleMessages } from '@/js/i18n'
 import { hostTakesOver } from '@/js/host-bridge/bridge'
 import { useHostNavbar } from '@/js/host-bridge/navbar'
@@ -453,6 +460,7 @@ import semanticsImage from '@/images/wizard-semantics.png'
 
 import AddonsSetupWizard from '@/components/addons/addons-setup-wizard.vue'
 import PersistenceConfigSetupWizard from '@/components/persistence/persistence-config-setup-wizard.vue'
+import SecretsSetupFirstUse from '@/components/secrets/secrets-setup-first-use.vue'
 import SetupWizardTabHeader from '@/pages/wizards/setup-wizard-tab-header.vue'
 import SetupWizardInfo from '@/pages/wizards/setup-wizard-info.vue'
 
@@ -468,6 +476,7 @@ export default {
     'parameter-options': defineAsyncComponent(() => import('@/components/config/controls/parameter-options.vue')),
     SetupWizardInfo,
     SetupWizardTabHeader,
+    SecretsSetupFirstUse,
     AddonsSetupWizard,
     PersistenceConfigSetupWizard
   },
@@ -499,7 +508,14 @@ export default {
           icon: 'wifi',
           show: { isInvisible: () => !this.multiNetwork },
           prev: { step: 'location' },
-          next: { handler: () => this.setNetwork(), step: 'concepts-intro' },
+          next: { handler: () => this.setNetwork(), step: 'secrets' },
+          skip: { step: 'secrets' }
+        },
+        secrets: {
+          icon: 'lock_shield',
+          show: { isInvisible: () => !this.secretsAvailable },
+          prev: { step: 'network' },
+          next: { step: 'concepts-intro' },
           skip: { step: 'concepts-intro' }
         },
         'concepts-intro': {
@@ -507,14 +523,14 @@ export default {
           image: conceptsImage,
           link: 'https://www.openhab.org/docs/concepts/',
           show: { extended: true },
-          prev: { step: 'network' },
+          prev: { step: 'secrets' },
           next: { step: 'binding' }
         },
         binding: {
           icon: 'circle_grid_hex_fill',
           link: 'https://www.openhab.org/addons/#binding',
           show: { handler: () => this.initSelectedAddons() },
-          prev: { step: 'network' },
+          prev: { step: 'secrets' },
           next: { handler: () => this.selectAddons(), step: 'rules-intro' },
           skip: { step: 'rules-intro' }
         },
@@ -608,6 +624,9 @@ export default {
       networkConfigDescription: null,
       network: null,
       networkChanged: false,
+
+      // whether this server has the Secrets API
+      secretsAvailable: false,
 
       waitingForAddonSuggestions: false,
       addonSuggestionsReady: false,
@@ -1210,6 +1229,11 @@ export default {
     // classes on the view. These classes are never cleared in the framework and since these classes have 'pointer-events: none',
     // the page becomes unresponsive.
     f7.views.main.router.$el.removeClass('router-transition router-transition-forward')
+
+    api.getSecretsStatus().then(
+      () => (this.secretsAvailable = true),
+      () => (this.secretsAvailable = false)
+    )
 
     const promises = [
       this.$oh.api.get('/rest/config-descriptions/system:i18n'),

@@ -52,12 +52,32 @@ export interface EncryptionOffer {
   recoveryKeyShown: boolean
 }
 
+const BACKENDS: Record<string, string> = {
+  'systemd-creds': 'The TPM of this host',
+  cng: 'The TPM of this host',
+  'secure-enclave': 'The Secure Enclave of this Mac',
+  pkcs11: 'A hardware token'
+}
+
 /**
- * Selects the provider that encrypts passwords. A provider with a usable key comes first.
+ * Returns the name of the hardware behind a platform backend, for the user.
+ */
+export function getBackendName(backend: string): string {
+  return BACKENDS[backend] ?? backend
+}
+
+/**
+ * Selects the provider that encrypts passwords. The default provider of the server is the only choice while it is installed, so that a
+ * problem with it does not move passwords to another provider. Without a default, a provider with a usable key comes first.
  */
 export function selectEncryptionProvider(status: api.SecretsStatusDto): EncryptionOffer | null {
-  const keys = status.encryptionKeys ?? []
-  const providers = status.encryptionProviders ?? []
+  let keys = status.encryptionKeys ?? []
+  let providers = status.encryptionProviders ?? []
+  const preferred = status.defaultEncryptionProvider
+  if (preferred && (providers.includes(preferred) || keys.some((key) => key.provider === preferred))) {
+    keys = keys.filter((key) => key.provider === preferred)
+    providers = providers.filter((provider) => provider === preferred)
+  }
   const usable = keys.find((key) => providers.includes(key.provider) && !key.problem && (key.keyId || key.writable))
   if (usable) return { provider: usable.provider, ready: true, recoveryKeyShown: usable.recoveryKeyShown }
   const other = providers.find((provider) => !keys.some((key) => key.provider === provider))

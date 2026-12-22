@@ -15,6 +15,10 @@
 
     <f7-block v-else-if="status" class="block-narrow secrets-page">
       <f7-col>
+        <f7-list>
+          <f7-list-button color="theme-alt" :title="isSetUp ? 'Run the setup again' : 'Set up secrets'" @click="setupOpened = true" />
+        </f7-list>
+
         <f7-block-title medium>Protection</f7-block-title>
         <f7-list media-list>
           <f7-list-item :title="protection.title" :footer="protection.footer">
@@ -163,6 +167,8 @@
     <f7-block v-else class="text-align-center">
       <f7-preloader />
     </f7-block>
+
+    <secrets-setup v-if="setupOpened" @closed="onSetupClosed" />
   </f7-page>
 </template>
 
@@ -176,39 +182,42 @@
 </style>
 
 <script>
+import { useI18n } from 'vue-i18n'
+
 import * as api from '@/api'
 import copyToClipboard from '@/js/clipboard'
 import { showAlertDialog, showToast } from '@/js/dialog-promises'
-import { getServerErrorMessage, selectEncryptionProvider } from '@/js/secrets'
-import { showConfirmationWordDialog, showErrorDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
-
-const PLATFORM_SERVICE = 'org.openhab.secrets.platform'
-
-const PROTECTION = {
-  'systemd-creds': 'The TPM of this host',
-  cng: 'The TPM of this host',
-  'secure-enclave': 'The Secure Enclave of this Mac',
-  pkcs11: 'A hardware token'
-}
+import { loadLocaleMessages } from '@/js/i18n'
+import { getBackendName, getServerErrorMessage, selectEncryptionProvider } from '@/js/secrets'
+import { showErrorDialog, showKeyActionDialog, showSoftwareKeyDialog } from '@/js/secrets-dialogs'
+import { enableSoftwareKey, getHttpsUrl, isPrivateConnection, saveRecoveryKey } from '@/js/secrets-setup'
+import SecretsSetup from '@/components/secrets/secrets-setup.vue'
 
 export default {
+  components: { SecretsSetup },
   props: {
     f7router: Object
+  },
+  setup() {
+    // the recovery key dialog shares its texts with the first-use wizard
+    const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
+    loadLocaleMessages('setup-wizard', mergeLocaleMessage)
+    return { t }
   },
   data() {
     return {
       status: null,
       error: null,
-      httpsUrl: null
+      httpsUrl: null,
+      setupOpened: false
     }
   },
   computed: {
-    /**
-     * Whether nobody on the network can read what the user types. The server knows only its own connection, and a reverse proxy on the
-     * same host can hide that the browser uses plain HTTP.
-     */
     isPrivate() {
-      return this.status.privateConnection && window.isSecureContext
+      return isPrivateConnection(this.status)
+    },
+    isSetUp() {
+      return !!selectEncryptionProvider(this.status)?.recoveryKeyShown
     },
     canEncrypt() {
       return selectEncryptionProvider(this.status) !== null
@@ -232,7 +241,7 @@ export default {
         }
       }
       return {
-        title: PROTECTION[backend] ?? backend,
+        title: getBackendName(backend),
         footer: 'Protects the keys of the secrets add-ons',
         icon: 'checkmark_shield_fill',
         color: 'green'
@@ -244,17 +253,33 @@ export default {
       try {
         this.status = await api.getSecretsStatus()
         this.error = null
-        this.httpsUrl = this.status.httpsPort ? `https://${window.location.hostname}:${this.status.httpsPort}/settings/secrets/` : null
+        this.httpsUrl = getHttpsUrl(this.status)
       } catch (err) {
         this.error = await getServerErrorMessage(err)
       }
     },
+    onSetupClosed() {
+      this.setupOpened = false
+      void this.load()
+    },
     keyState(key) {
-      if (key.problem)
-        return { title: 'openHAB cannot open the key', footer: key.problem, icon: 'exclamationmark_triangle_fill', color: 'red' }
+      if (key.problem) return { title: 'There is a problem', footer: key.problem, icon: 'exclamationmark_triangle_fill', color: 'red' }
+      if (key.starting) {
+        return {
+          title: 'Starting',
+          footer: 'This can take a few minutes. Open this page again to see the result',
+          icon: 'hourglass',
+          color: 'gray'
+        }
+      }
       if (key.keyId) return { title: 'Ready', footer: `Key ${key.keyId}`, icon: 'lock_fill', color: 'green' }
       if (key.writable) {
-        return { title: 'No key yet', footer: 'openHAB creates it when you encrypt the first password', icon: 'lock_open', color: 'gray' }
+        return {
+          title: 'No key yet',
+          footer: 'The setup creates it, or openHAB creates it when you encrypt the first password',
+          icon: 'lock_open',
+          color: 'gray'
+        }
       }
       return { title: 'No key', footer: 'openHAB cannot create a key with this backend', icon: 'lock_open', color: 'orange' }
     },
@@ -270,16 +295,8 @@ export default {
       await this.load()
     },
     async takeRecoveryKey({ provider }) {
-      const answers = await showKeyActionDialog({
-        title: 'Show the recovery key',
-        text: 'openHAB shows the recovery key only once. Have pen and paper or your password manager ready.',
-        button: 'Show'
-      })
-      if (!answers) return
-      await this.run('Cannot show the recovery key', async () => {
-        const result = await api.takeEncryptionRecoveryKey({ provider, encryptionKeyRequestDto: { password: answers.password } })
-        showRecoveryKeyDialog(result.recoveryKey, () => copyToClipboard(result.recoveryKey, { onSuccess: () => showToast('Copied') }))
-      })
+      await saveRecoveryKey(provider, this.status, this.t)
+      await this.load()
     },
     async restoreKey({ provider, keyId, problem }) {
       const replace = !!(keyId || problem)
@@ -315,31 +332,7 @@ export default {
       })
     },
     async useSoftwareKey() {
-      const confirmed = await showConfirmationWordDialog(
-        'NOT SECURE',
-        'No hardware protects a software key. Anyone with a copy of the user data of openHAB, a backup included, can read every secret. Use it only if you accept this.',
-        'INSECURE'
-      )
-      if (!confirmed) return
-      await this.run('The software key is not in use', async () => {
-        const config = await api.getServiceConfig({ serviceId: PLATFORM_SERVICE })
-        await api.updateServiceConfig({
-          serviceId: PLATFORM_SERVICE,
-          body: { ...config, backend: 'software', softwareConfirmation: 'INSECURE' }
-        })
-        await this.waitForBackend()
-      })
-    },
-    /**
-     * openHAB applies the setting after it answered, and the add-ons then start one after another.
-     */
-    async waitForBackend() {
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const status = await api.getSecretsStatus()
-        if (status.platformBackend && (status.encryptionKeys.length || attempt > 5)) return
-        await new Promise((resolve) => setTimeout(resolve, 500))
-      }
-      throw new Error('openHAB did not start the software key. The log viewer says why.')
+      if (await showSoftwareKeyDialog()) await this.run('The software key is not in use', enableSoftwareKey)
     },
     copyCommand(command) {
       copyToClipboard(command, { onSuccess: () => showToast('Copied') })

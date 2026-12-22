@@ -1323,6 +1323,7 @@ export type EncryptionKeyDto = {
     problem: string;
     setupCommand: string;
     exposed: boolean;
+    starting: boolean;
 };
 
 export type EncryptionKeyRequestDto = {
@@ -1339,6 +1340,7 @@ export type SecretsStatusDto = {
     secretProviders: Array<string>;
     defaultSecretProvider: string;
     encryptionProviders: Array<string>;
+    defaultEncryptionProvider: string;
     platformBackend: string;
     encryptionKeys: Array<EncryptionKeyDto>;
     privateConnection: boolean;
@@ -6969,6 +6971,42 @@ export type EncryptSecretResponses = {
 };
 
 export type EncryptSecretResponse = EncryptSecretResponses[keyof EncryptSecretResponses];
+
+export type CreateEncryptionKeyData = {
+    body?: never;
+    path: {
+        /**
+         * id of the encryption provider
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/secrets/{provider}/key/create';
+};
+
+export type CreateEncryptionKeyErrors = {
+    /**
+     * No key management for this provider.
+     */
+    404: unknown;
+    /**
+     * There is a key already, or openHAB cannot write the key.
+     */
+    409: unknown;
+    /**
+     * The key cannot be stored at the moment.
+     */
+    503: unknown;
+};
+
+export type CreateEncryptionKeyResponses = {
+    /**
+     * OK
+     */
+    200: EncryptionKeyDto;
+};
+
+export type CreateEncryptionKeyResponse = CreateEncryptionKeyResponses[keyof CreateEncryptionKeyResponses];
 
 export type TakeEncryptionRecoveryKeyData = {
     /**

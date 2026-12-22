@@ -26,6 +26,8 @@ interface KeyActionOptions {
   recoveryKey?: boolean
   /** The word that the user must type, because the action destroys something */
   word?: string
+  /** Translated labels */
+  labels?: { cancel: string; password: string; passwordMissing: string }
 }
 
 /**
@@ -35,10 +37,17 @@ interface KeyActionOptions {
  * @returns the answers, or `null` if the user cancels
  */
 // oxlint-disable-next-line typescript/promise-function-async
-export function showKeyActionDialog({ title, text, button, recoveryKey, word }: KeyActionOptions): Promise<KeyActionAnswers | null> {
+export function showKeyActionDialog({
+  title,
+  text,
+  button,
+  recoveryKey,
+  word,
+  labels
+}: KeyActionOptions): Promise<KeyActionAnswers | null> {
   const field = (name: string, label: string, type: string, autocomplete: string) =>
     `<div class="dialog-input-field input" style="margin-top: 8px">
-       <input type="${type}" name="${name}" class="dialog-input" placeholder="${label}" aria-label="${label}"
+       <input type="${type}" name="${name}" class="dialog-input" placeholder="${escape(label)}" aria-label="${escape(label)}"
          autocomplete="${autocomplete}" autocapitalize="off" spellcheck="false">
      </div>`
   return new Promise((resolve) => {
@@ -49,10 +58,10 @@ export function showKeyActionDialog({ title, text, button, recoveryKey, word }: 
       content:
         (recoveryKey ? field('recoveryKey', 'Recovery key', 'text', 'off') : '') +
         (word ? field('word', `Type ${word} to confirm`, 'text', 'off') : '') +
-        field('password', 'Your openHAB password', 'password', 'current-password') +
+        field('password', labels?.password ?? 'Your openHAB password', 'password', 'current-password') +
         '<div class="text-color-red" role="alert" style="margin-top: 8px"></div>',
       buttons: [
-        { text: 'Cancel', color: 'gray', keyCodes: [27], close: true },
+        { text: labels?.cancel ?? 'Cancel', color: 'gray', keyCodes: [27], close: true },
         { text: button, color: word ? 'red' : undefined, keyCodes: [13], close: false, onClick: () => submit() }
       ],
       destroyOnClose: true,
@@ -66,7 +75,7 @@ export function showKeyActionDialog({ title, text, button, recoveryKey, word }: 
       let problem = ''
       if (recoveryKey && !value('recoveryKey').trim()) problem = 'Enter the recovery key'
       else if (word && value('word').trim() !== word) problem = `Type ${word} to confirm`
-      else if (!value('password')) problem = 'Enter your password'
+      else if (!value('password')) problem = labels?.passwordMissing ?? 'Enter your password'
       dialog.el.querySelector('[role="alert"]')!.textContent = problem
       if (problem) return
       answers = { recoveryKey: value('recoveryKey').trim(), password: value('password') }
@@ -98,21 +107,80 @@ export function showConfirmationWordDialog(title: string, text: string, word: st
 }
 
 /**
- * Shows a recovery key. Only a button closes the dialog, because the server does not return the key again.
+ * Asks whether to use a key that no hardware protects.
+ */
+export async function showSoftwareKeyDialog(): Promise<boolean> {
+  return await showConfirmationWordDialog(
+    'NOT SECURE',
+    'No hardware protects a software key. Anyone with a copy of the user data of openHAB, a backup included, can read every secret. Use it only if you accept this.',
+    'INSECURE'
+  )
+}
+
+type Translate = (key: string) => string
+
+/** Why and how to save the recovery key */
+const recoveryKeyReason = (t: Translate) =>
+  ['where', 'why', 'secret'].map((name) => `<p style="text-align: start">${escape(t('setupwizard.recoverykey.' + name))}</p>`)
+
+/**
+ * Shows a recovery key and why to save it offline. Only the button closes the dialog, because the server does not return the key again.
  *
  * @param onCopy copies the key to the clipboard
  */
-export function showRecoveryKeyDialog(recoveryKey: string, onCopy: () => void): void {
-  f7.dialog
-    .create({
-      title: 'Your recovery key',
-      text: 'Write it down now and keep it offline. openHAB does not show it again. Anyone with this key and your configuration can read every encrypted password.',
-      content: `<p class="recovery-key" style="font-family: monospace; font-size: 16px; line-height: 1.8; user-select: all; word-break: break-word">${escape(recoveryKey)}</p>`,
-      closeByBackdropClick: false,
-      destroyOnClose: true,
-      buttons: [{ text: 'Copy', close: false, onClick: onCopy }, { text: 'I have saved it' }]
-    })
-    .open()
+// oxlint-disable-next-line typescript/promise-function-async
+export function showRecoveryKeyDialog(recoveryKey: string, onCopy: () => void, t: Translate): Promise<void> {
+  const [where, why, secret] = recoveryKeyReason(t)
+  return new Promise((resolve) => {
+    f7.dialog
+      .create({
+        title: escape(t('setupwizard.recoverykey.title')),
+        content: `${where}<p class="recovery-key" style="font-family: monospace; font-size: 16px; line-height: 1.8; user-select: all; word-break: break-word">${escape(recoveryKey)}</p>${why}${secret}`,
+        closeByBackdropClick: false,
+        destroyOnClose: true,
+        cssClass: 'recovery-key-dialog',
+        verticalButtons: true,
+        buttons: [
+          { text: escape(t('setupwizard.recoverykey.copy')), close: false, onClick: onCopy },
+          { text: escape(t('setupwizard.recoverykey.saved')) }
+        ],
+        on: { closed: () => resolve() }
+      })
+      .open()
+  })
+}
+
+/**
+ * Explains that the server does not send the recovery key over a connection that others can read.
+ *
+ * @param httpsUrl the address of the Secrets page over HTTPS, or `null` if the server has none
+ */
+// oxlint-disable-next-line typescript/promise-function-async
+export function showHttpsNeededDialog(httpsUrl: string | null, t: Translate): Promise<void> {
+  const [, why] = recoveryKeyReason(t)
+  const how = `<p style="text-align: start">${escape(t('setupwizard.recoverykey.' + (httpsUrl ? 'https' : 'noHttps')))}</p>`
+  return new Promise((resolve) => {
+    f7.dialog
+      .create({
+        title: escape(t('setupwizard.recoverykey.title')),
+        content: why + how,
+        destroyOnClose: true,
+        verticalButtons: true,
+        buttons: [
+          ...(httpsUrl
+            ? [
+                {
+                  text: escape(t('setupwizard.recoverykey.openHttps')),
+                  onClick: () => void window.open(httpsUrl, '_blank', 'noopener')
+                }
+              ]
+            : []),
+          { text: escape(t('setupwizard.recoverykey.later')), color: 'gray', keyCodes: [27] }
+        ],
+        on: { closed: () => resolve() }
+      })
+      .open()
+  })
 }
 
 /**

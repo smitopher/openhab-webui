@@ -8088,6 +8088,50 @@
         ]
       }
     },
+    "/secrets/{provider}/key/create": {
+      "post": {
+        "tags": ["secrets"],
+        "summary": "Create the key of an encryption provider on a host that has none.",
+        "operationId": "createEncryptionKey",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "id of the encryption provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionKeyDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No key management for this provider."
+          },
+          "409": {
+            "description": "There is a key already, or openHAB cannot write the key."
+          },
+          "503": {
+            "description": "The key cannot be stored at the moment."
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
+    },
     "/secrets/{provider}/key/recovery": {
       "post": {
         "tags": ["secrets"],
@@ -12087,6 +12131,9 @@
           },
           "exposed": {
             "type": "boolean"
+          },
+          "starting": {
+            "type": "boolean"
           }
         }
       },
@@ -12129,6 +12176,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "defaultEncryptionProvider": {
+            "type": "string"
           },
           "platformBackend": {
             "type": "string"

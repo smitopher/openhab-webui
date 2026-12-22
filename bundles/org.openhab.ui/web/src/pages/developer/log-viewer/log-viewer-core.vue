@@ -286,7 +286,6 @@ import { useSearch } from '@/components/useSearch'
 import { LogTableRow, escapeHtml } from './log-viewer-row'
 import { useLogScroll } from './useLogScroll'
 
-// @ts-expect-error-next-line
 import copyToClipboard from '@/js/clipboard'
 
 import * as api from '@/api'
