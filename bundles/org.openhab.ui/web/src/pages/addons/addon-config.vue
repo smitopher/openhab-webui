@@ -16,13 +16,14 @@
     </f7-block>
 
     <secrets-setup-button v-if="hasSecretsSetup" :provider="name" @closed="onSetupClosed" />
+    <openbao-web-ui v-if="isOpenBao && config && originalConfig" :saved="originalConfig" :edited="config" />
 
     <f7-block v-if="configDescription && config" form class="block-narrow">
       <f7-col>
         <config-sheet
           title="Add-on Configuration"
           :parameter-groups="configDescription.parameterGroups"
-          :parameters="configDescription.parameters"
+          :parameters="parameters"
           :configuration="config" />
       </f7-col>
     </f7-block>
@@ -153,17 +154,20 @@
 
 <script>
 import ConfigSheet from '@/components/config/config-sheet.vue'
+import OpenbaoWebUi from '@/components/secrets/openbao-web-ui.vue'
 import SecretsSetupButton from '@/components/secrets/secrets-setup-button.vue'
 import cloneDeep from 'lodash/cloneDeep'
 import fastDeepEqual from 'fast-deep-equal/es6'
 import debounce from 'debounce'
 import { showToast } from '@/js/dialog-promises'
+import { getOpenBaoParameters, withoutUnusedToken } from '@/js/openbao-settings'
 import { LOCAL, OPENBAO } from '@/js/secrets-setup'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
   components: {
     ConfigSheet,
+    OpenbaoWebUi,
     SecretsSetupButton
   },
   props: {
@@ -198,6 +202,13 @@ export default {
     },
     hasSecretsSetup() {
       return this.type === 'secrets' && [LOCAL, OPENBAO].includes(this.name)
+    },
+    isOpenBao() {
+      return this.type === 'secrets' && this.name === OPENBAO
+    },
+    parameters() {
+      const { parameters } = this.configDescription
+      return this.isOpenBao ? getOpenBaoParameters(parameters, this.config) : parameters
     }
   },
   watch: {
@@ -238,7 +249,7 @@ export default {
         promises.push(
           this.$oh.api.put(
             '/rest/addons/' + this.strippedAddonId + '/config' + (this.serviceId ? '?serviceId=' + this.serviceId : ''),
-            this.config
+            this.isOpenBao ? withoutUnusedToken(this.config) : this.config
           )
         )
       }

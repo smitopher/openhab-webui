@@ -10,11 +10,12 @@
         :f7router />
     </f7-navbar>
     <secrets-setup-button v-if="serviceId === OPENBAO_SERVICE" :provider="OPENBAO" @closed="loadConfig" />
+    <openbao-web-ui v-if="serviceId === OPENBAO_SERVICE && config" :saved="savedConfig" :edited="config" />
     <f7-block v-if="configDescriptions && config" form class="block-narrow">
       <f7-col>
         <config-sheet
           :parameter-groups="configDescriptions.parameterGroups"
-          :parameters="configDescriptions.parameters"
+          :parameters="parameters"
           :configuration="config"
           :set-empty-config-as-null="true" />
       </f7-col>
@@ -30,14 +31,17 @@ import fastDeepEqual from 'fast-deep-equal/es6'
 import cloneDeep from 'lodash/cloneDeep'
 
 import ConfigSheet from '@/components/config/config-sheet.vue'
+import OpenbaoWebUi from '@/components/secrets/openbao-web-ui.vue'
 import SecretsSetupButton from '@/components/secrets/secrets-setup-button.vue'
 import { showToast } from '@/js/dialog-promises'
+import { getOpenBaoParameters, withoutUnusedToken } from '@/js/openbao-settings'
 import { OPENBAO, OPENBAO_SERVICE } from '@/js/secrets-setup'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
   components: {
     ConfigSheet,
+    OpenbaoWebUi,
     SecretsSetupButton
   },
   props: {
@@ -57,6 +61,12 @@ export default {
       loading: true
     }
   },
+  computed: {
+    parameters() {
+      const { parameters } = this.configDescriptions
+      return this.serviceId === OPENBAO_SERVICE ? getOpenBaoParameters(parameters, this.config) : parameters
+    }
+  },
   watch: {
     config: {
       handler: function () {
@@ -69,7 +79,8 @@ export default {
   },
   methods: {
     save() {
-      this.$oh.api.put('/rest/services/' + this.serviceId + '/config', this.config).then(() => {
+      const config = this.serviceId === OPENBAO_SERVICE ? withoutUnusedToken(this.config) : this.config
+      this.$oh.api.put('/rest/services/' + this.serviceId + '/config', config).then(() => {
         showToast('Saved')
       })
       if (this.serviceId === 'org.openhab.i18n') {
