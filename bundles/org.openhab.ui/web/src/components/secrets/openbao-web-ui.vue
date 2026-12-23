@@ -34,11 +34,30 @@
               <f7-icon f7="arrow_up_right_square" color="blue" />
             </template>
           </f7-list-item>
+          <f7-list-item
+            v-if="isPrivate"
+            link
+            no-chevron
+            title="Add a login"
+            footer="Creates a user for the web UI, or changes the password of a user"
+            @click="addLogin">
+            <template #media>
+              <f7-icon f7="person_badge_plus" color="blue" />
+            </template>
+          </f7-list-item>
+          <f7-list-item v-else title="Adding a login needs HTTPS" footer="Others on your network could read the password.">
+            <template #media>
+              <f7-icon f7="exclamationmark_shield" color="orange" />
+            </template>
+            <template v-if="httpsUrl" #after>
+              <f7-link external :href="httpsUrl">Open with HTTPS</f7-link>
+            </template>
+          </f7-list-item>
         </template>
       </f7-list>
       <f7-block-footer v-if="!unsaved && !external && running" class="padding-horizontal">
         Your browser warns about the certificate, because openHAB creates it. Compare its SHA-256 fingerprint with the one in the log of
-        openHAB. Log in with the method Userpass. The console command <code>openhab:openbao user NAME</code> adds a user.
+        openHAB. In the web UI, select the method Userpass.
       </f7-block-footer>
     </f7-col>
   </f7-block>
@@ -57,7 +76,8 @@ import * as api from '@/api'
 import copyToClipboard from '@/js/clipboard'
 import { showToast } from '@/js/dialog-promises'
 import { getTunnelCommand, getWebUiUrl, hasEmbeddedWebUi } from '@/js/openbao-settings'
-import { getSetupStage, OPENBAO, type SetupStage } from '@/js/secrets-setup'
+import { showOpenBaoLoginDialog } from '@/js/secrets-dialogs'
+import { getHttpsUrl, getSetupStage, isPrivateConnection, OPENBAO, OPENBAO_SERVICE } from '@/js/secrets-setup'
 
 /**
  * Leads from the settings of the OpenBao add-on to the web UI of OpenBao.
@@ -71,16 +91,19 @@ const props = defineProps<{
 
 const POLL_INTERVAL = 2000
 
-const stage = ref<SetupStage | null>(null)
+const status = ref<api.SecretsStatusDto | null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 
 const url = computed(() => getWebUiUrl(props.saved) ?? undefined)
 const external = computed(() => props.saved.mode === 'external')
 const unsaved = computed(() => hasEmbeddedWebUi(props.edited) && !hasEmbeddedWebUi(props.saved))
+const stage = computed(() => (status.value ? getSetupStage(status.value, OPENBAO) : 'starting'))
+const isPrivate = computed(() => !!status.value && isPrivateConnection(status.value))
+const httpsUrl = computed(() => status.value && getHttpsUrl(status.value, `/settings/services/${OPENBAO_SERVICE}`))
 const running = computed(() => stage.value === 'ready' || stage.value === 'recovery-key')
 const notRunning = computed(() =>
-  stage.value === null || stage.value === 'starting' ? 'OpenBao is starting.' : 'OpenBao does not run. Settings → Secrets says why.'
+  stage.value === 'starting' ? 'OpenBao is starting.' : 'OpenBao does not run. Settings → Secrets says why.'
 )
 const tunnel = computed(() => getTunnelCommand(props.saved, window.location.hostname))
 
@@ -92,19 +115,26 @@ function copyTunnel(command: string) {
   })
 }
 
+async function addLogin() {
+  const userName = await showOpenBaoLoginDialog(async ({ userName, password, newPassword }) => {
+    await api.setSecretStoreUserPassword({ provider: OPENBAO, userName, secretStoreUserRequestDto: { password, newPassword } })
+  })
+  if (userName) void showToast(`Saved the login ${userName}`)
+}
+
 async function load() {
   const mine = ++generation
   clearTimeout(timer)
   if (!hasEmbeddedWebUi(props.saved)) return
-  let next: SetupStage = 'starting'
+  let next: api.SecretsStatusDto | null = null
   try {
-    next = getSetupStage((await api.getSecretsStatus())!, OPENBAO)
+    next = (await api.getSecretsStatus())!
   } catch (err) {
     console.debug('Cannot load the state of OpenBao: ', err)
   }
   if (mine !== generation) return
-  stage.value = next
-  if (next === 'starting') timer = setTimeout(() => void load(), POLL_INTERVAL)
+  status.value = next
+  if (stage.value === 'starting') timer = setTimeout(() => void load(), POLL_INTERVAL)
 }
 
 watch(() => props.saved, load, { immediate: true })

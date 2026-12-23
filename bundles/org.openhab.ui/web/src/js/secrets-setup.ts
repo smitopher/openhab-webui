@@ -66,10 +66,10 @@ export function isPrivateConnection(status: api.SecretsStatusDto): boolean {
 }
 
 /**
- * The address of the Secrets page over HTTPS, or `null` if the server has no port for it.
+ * The address of a page over HTTPS, or `null` if the server has no port for it.
  */
-export function getHttpsUrl(status: api.SecretsStatusDto): string | null {
-  return status.httpsPort ? `https://${window.location.hostname}:${status.httpsPort}/settings/secrets/` : null
+export function getHttpsUrl(status: api.SecretsStatusDto, path = '/settings/secrets/'): string | null {
+  return status.httpsPort ? `https://${window.location.hostname}:${status.httpsPort}${path}` : null
 }
 
 // oxlint-disable-next-line typescript/promise-function-async

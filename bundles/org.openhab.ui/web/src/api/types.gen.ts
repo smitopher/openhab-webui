@@ -1332,6 +1332,11 @@ export type EncryptionKeyRequestDto = {
     replace: boolean;
 };
 
+export type SecretStoreUserRequestDto = {
+    password: string;
+    newPassword: string;
+};
+
 export type RecoveryKeyDto = {
     recoveryKey: string;
 };
@@ -7101,6 +7106,57 @@ export type ResetEncryptionKeyResponses = {
 };
 
 export type ResetEncryptionKeyResponse = ResetEncryptionKeyResponses[keyof ResetEncryptionKeyResponses];
+
+export type SetSecretStoreUserPasswordData = {
+    /**
+     * the openHAB password of the user who asks, and the new password
+     */
+    body: SecretStoreUserRequestDto;
+    path: {
+        /**
+         * id of the secrets provider
+         */
+        provider: string;
+        /**
+         * name of the user in the secrets store
+         */
+        userName: string;
+    };
+    query?: never;
+    url: '/secrets/{provider}/users/{userName}';
+};
+
+export type SetSecretStoreUserPasswordErrors = {
+    /**
+     * The new password is missing, or the user name is not valid.
+     */
+    400: unknown;
+    /**
+     * The connection is not private, or the password is wrong.
+     */
+    403: unknown;
+    /**
+     * No user management for this provider.
+     */
+    404: unknown;
+    /**
+     * Too many wrong passwords.
+     */
+    429: unknown;
+    /**
+     * The secrets store does not manage users, or it is not available at the moment.
+     */
+    503: unknown;
+};
+
+export type SetSecretStoreUserPasswordResponses = {
+    /**
+     * OK
+     */
+    204: void;
+};
+
+export type SetSecretStoreUserPasswordResponse = SetSecretStoreUserPasswordResponses[keyof SetSecretStoreUserPasswordResponses];
 
 export type RestoreEncryptionKeyData = {
     /**

@@ -8254,6 +8254,69 @@
         ]
       }
     },
+    "/secrets/{provider}/users/{userName}": {
+      "put": {
+        "tags": ["secrets"],
+        "summary": "Create a user who can log in to the user interface of a secrets store, or change the password of the user.",
+        "operationId": "setSecretStoreUserPassword",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "id of the secrets provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userName",
+            "in": "path",
+            "description": "name of the user in the secrets store",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "the openHAB password of the user who asks, and the new password",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretStoreUserRequestDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "The new password is missing, or the user name is not valid."
+          },
+          "403": {
+            "description": "The connection is not private, or the password is wrong."
+          },
+          "404": {
+            "description": "No user management for this provider."
+          },
+          "429": {
+            "description": "Too many wrong passwords."
+          },
+          "503": {
+            "description": "The secrets store does not manage users, or it is not available at the moment."
+          }
+        },
+        "security": [
+          {
+            "oauth2": ["admin"]
+          }
+        ]
+      }
+    },
     "/secrets/{provider}/key/restore": {
       "post": {
         "tags": ["secrets"],
@@ -12148,6 +12211,17 @@
           },
           "replace": {
             "type": "boolean"
+          }
+        }
+      },
+      "SecretStoreUserRequestDTO": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
           }
         }
       },

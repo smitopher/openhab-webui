@@ -10,6 +10,8 @@ vi.mock('@/js/dialog-promises', () => ({ showToast: vi.fn() }))
 
 const status = (key) => ({
   platformBackend: 'cng',
+  privateConnection: true,
+  httpsPort: 8443,
   encryptionProviders: ['openbao'],
   encryptionKeys: [{ provider: 'openbao', recoveryKeyShown: true, writable: false, starting: false, ...key }]
 })
@@ -76,9 +78,13 @@ describe('OpenbaoWebUi', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     vi.useFakeTimers()
+    vi.stubGlobal('isSecureContext', true)
     api.getSecretsStatus.mockResolvedValue(READY)
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   it('shows nothing while the web UI is off', async () => {
     const wrapper = await show({ mode: 'embedded', webUi: false })
@@ -107,6 +113,15 @@ describe('OpenbaoWebUi', () => {
     expect(wrapper.html()).not.toContain('Open the OpenBao web UI')
     await vi.advanceTimersByTimeAsync(2000)
     expect(wrapper.html()).toContain('Open the OpenBao web UI')
+  })
+
+  it('offers a login only over a connection that others cannot read', async () => {
+    expect((await show({ webUi: true })).html()).toContain('Add a login')
+    api.getSecretsStatus.mockResolvedValue({ ...READY, privateConnection: false })
+    const html = (await show({ webUi: true })).html()
+    expect(html).not.toContain('Add a login')
+    expect(html).toContain('Adding a login needs HTTPS')
+    expect(html).toContain('https://localhost:8443/settings/services/org.openhab.secrets.openbao')
   })
 
   it('links to an external server without a question about its state', async () => {
