@@ -282,7 +282,7 @@ export async function saveRecoveryKey(provider: string, status: api.SecretsStatu
     return false
   }
   const answers = await showKeyActionDialog({
-    title: t('setupwizard.recoverykey.title'),
+    title: t('setupwizard.recoverykey.titleBefore'),
     text: t('setupwizard.recoverykey.password'),
     button: t('setupwizard.recoverykey.show'),
     labels: {

@@ -1,8 +1,15 @@
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import en from '@/assets/i18n/setup-wizard/en.json'
 import { ApiError } from '@/js/hey-api'
-import { showEncryptPasswordsDialog, showKeyActionDialog, showOpenBaoLoginDialog } from '@/js/secrets-dialogs'
+import {
+  showEncryptPasswordsDialog,
+  showHttpsNeededDialog,
+  showKeyActionDialog,
+  showOpenBaoLoginDialog,
+  showRecoveryKeyDialog
+} from '@/js/secrets-dialogs'
 
 let dialog
 // a dialog like that of Framework7: it has the content on the page and tells when it closes
@@ -109,6 +116,28 @@ describe('showKeyActionDialog', () => {
     const result = showKeyActionDialog({ title: 'Show', text: 'Shows', button: 'Show' })
     await click('Cancel')
     expect(await result).toBeNull()
+  })
+})
+
+describe('showRecoveryKeyDialog', () => {
+  it('stays open after a copy, and the button that closes it looks different', async () => {
+    const onCopy = vi.fn()
+    let closed = false
+    const result = showRecoveryKeyDialog('test-key', onCopy, (key) => en[key]).then(() => (closed = true))
+    const [copy, saved] = dialog.params.buttons
+    expect(copy.cssClass).toBe('dialog-button-outline')
+    expect(saved.cssClass).toBeUndefined()
+    await click('Copy')
+    expect(onCopy).toHaveBeenCalledOnce()
+    expect(closed).toBe(false)
+    await click('I Have Saved It Offline')
+    await result
+    expect(closed).toBe(true)
+  })
+
+  it('does not tell the user to save a key that is not on the screen', () => {
+    void showHttpsNeededDialog(null, (key) => en[key])
+    expect(dialog.params.title).toBe('Get your recovery key')
   })
 })
 

@@ -284,8 +284,9 @@ export function showRecoveryKeyDialog(recoveryKey: string, onCopy: () => void, t
         cssClass: 'recovery-key-dialog',
         verticalButtons: true,
         buttons: [
-          { text: escape(t('setupwizard.recoverykey.copy')), close: false, onClick: onCopy },
-          { text: escape(t('setupwizard.recoverykey.saved')) }
+          // the button that closes the dialog must look different, because the key is gone after it
+          { text: escape(t('setupwizard.recoverykey.copy')), cssClass: 'dialog-button-outline', close: false, onClick: onCopy },
+          { text: escape(t('setupwizard.recoverykey.saved')), bold: true }
         ],
         on: { closed: () => resolve() }
       })
@@ -305,7 +306,7 @@ export function showHttpsNeededDialog(httpsUrl: string | null, t: Translate): Pr
   return new Promise((resolve) => {
     f7.dialog
       .create({
-        title: escape(t('setupwizard.recoverykey.title')),
+        title: escape(t('setupwizard.recoverykey.titleBefore')),
         content: why + how,
         destroyOnClose: true,
         verticalButtons: true,

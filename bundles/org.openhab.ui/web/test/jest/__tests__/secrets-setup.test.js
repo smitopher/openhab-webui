@@ -351,6 +351,7 @@ describe('saveRecoveryKey', () => {
   it('takes no key if the user cancels, and reports a wrong password', async () => {
     showKeyActionDialog.mockResolvedValueOnce(null)
     expect(await saveRecoveryKey('openbao', UNSAVED, t)).toBe(false)
+    expect(showKeyActionDialog.mock.calls[0][0].title).toBe('Get your recovery key')
     expect(api.takeEncryptionRecoveryKey).not.toHaveBeenCalled()
     api.takeEncryptionRecoveryKey.mockRejectedValue(httpError(403))
     expect(await saveRecoveryKey('openbao', UNSAVED, t)).toBe(false)

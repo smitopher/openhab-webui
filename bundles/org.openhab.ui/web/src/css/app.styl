@@ -128,6 +128,15 @@ html
   --f7-input-padding-left 8px
   --f7-input-padding-right 24px
 
+// only this theme fills the buttons of a dialog
+.aurora .dialog-button.dialog-button-outline
+  --f7-dialog-button-hover-bg-color unquote("rgba(var(--f7-theme-color-rgb), 0.1)")
+  --f7-dialog-button-pressed-bg-color unquote("rgba(var(--f7-theme-color-rgb), 0.2)")
+  background transparent
+  border 1px solid var(--f7-theme-color)
+  color var(--f7-theme-color)
+  line-height calc(var(--f7-dialog-button-height) - 2px)
+
 /* Custom Dialog Sizes */
 .dialog.dialog-medium
   --f7-dialog-width: 360px

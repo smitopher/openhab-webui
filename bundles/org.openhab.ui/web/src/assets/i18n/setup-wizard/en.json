@@ -52,6 +52,7 @@
   "setupwizard.secrets.hardware.none": "A USB security key, such as a YubiKey, can protect your key.",
   "setupwizard.secrets.hardware.later": "Then a full copy of the openHAB data is not enough to read your passwords. You can set this up later in Settings → Secrets → Hardware.",
   "setupwizard.recoverykey.title": "Save this recovery key offline now",
+  "setupwizard.recoverykey.titleBefore": "Get your recovery key",
   "setupwizard.recoverykey.where": "Write it on paper or save it in a password manager, and not on the openHAB host. openHAB shows it only once.",
   "setupwizard.recoverykey.why": "You need it if the openHAB host fails, or if you move to another one, because a backup alone cannot open your encrypted passwords. Without this key, they are lost.",
   "setupwizard.recoverykey.secret": "Keep it secret. Anyone with this key and a copy of your openHAB data can read all your secrets.",
