@@ -12197,6 +12197,12 @@
           },
           "starting": {
             "type": "boolean"
+          },
+          "protection": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string"
           }
         }
       },
@@ -12253,6 +12259,9 @@
           },
           "defaultEncryptionProvider": {
             "type": "string"
+          },
+          "passwordEncryption": {
+            "type": "boolean"
           },
           "platformBackend": {
             "type": "string"

@@ -266,12 +266,15 @@ import * as api from '@/api'
 import { showToast } from '@/js/dialog-promises'
 import {
   containsReference,
+  CanceledError,
   encryptParameters,
-  expectsEncryption,
+  getEncryptionPolicy,
   isPasswordParameter,
   isPlaintext,
+  savePasswordEncryption,
   selectEncryptionProvider
 } from '@/js/secrets'
+import { showEncryptPasswordsDialog } from '@/js/secrets-dialogs'
 
 export default {
   props: {
@@ -327,8 +330,8 @@ export default {
       // to prevent Vue from unmounting the field out from under the user's cursor.
       retainedKeys: [],
       encryptionOffer: null,
-      // Whether an add-on manages a key on this host. Without an offer, the key does not work.
-      encryptionExpected: false,
+      // Whether openHAB encrypts new passwords: `on`, `off`, or `ask` if the user did not decide yet
+      encryptionPolicy: 'off',
       encryptionLoaded: false,
       // The password parameters that the user wants to save in plaintext although encryption was expected
       plaintextChoices: {},
@@ -489,7 +492,7 @@ export default {
       try {
         const status = await api.getSecretsStatus()
         this.encryptionOffer = selectEncryptionProvider(status)
-        this.encryptionExpected = expectsEncryption(status)
+        this.encryptionPolicy = getEncryptionPolicy(status)
       } catch (err) {
         if (err.response?.status !== 404) throw err
       }
@@ -499,7 +502,8 @@ export default {
       if (!this.encryptionOffer) return false
       return (
         this.encryptionChoices[name] ??
-        ((this.encryptionOffer.ready || containsReference(this.originalConfiguration[name])) && this.isChanged(name))
+        (((this.encryptionOffer.ready && this.encryptionPolicy !== 'off') || containsReference(this.originalConfiguration[name])) &&
+          this.isChanged(name))
       )
     },
     isChanged(name) {
@@ -514,7 +518,7 @@ export default {
         !this.encryptionOffer &&
         this.isChanged(name) &&
         isPlaintext(this.configuration[name]) &&
-        (this.encryptionExpected || containsReference(this.originalConfiguration[name]))
+        (this.encryptionPolicy === 'on' || containsReference(this.originalConfiguration[name]))
       )
     },
     setEncrypts(name, on) {
@@ -523,7 +527,8 @@ export default {
     /**
      * Encrypts the passwords for which the user wants it.
      * The page must not save the configuration if this fails, because it would save a password in plaintext. It fails
-     * also if openHAB cannot encrypt now, until the user chooses to save the password in plaintext.
+     * also if openHAB cannot encrypt now, until the user chooses to save the password in plaintext, and if the user
+     * cancels the question whether openHAB encrypts passwords.
      *
      * @param {string} uid the final UID of the Thing or channel
      * @returns {Promise<Object>} the changed parameters
@@ -540,6 +545,14 @@ export default {
         throw new Error(
           'openHAB cannot encrypt now. Settings → Secrets shows why. To save the password anyway, turn on "Save without encryption".'
         )
+      }
+      const isUndecided = (name) =>
+        this.isChanged(name) && this.encryptionChoices[name] === undefined && !containsReference(this.originalConfiguration[name])
+      if (this.encryptionPolicy === 'ask' && this.encryptionOffer && plaintext.some(isUndecided)) {
+        const on = await showEncryptPasswordsDialog()
+        if (on === null) throw new CanceledError('The user did not decide whether to encrypt passwords')
+        await savePasswordEncryption(on)
+        this.encryptionPolicy = on ? 'on' : 'off'
       }
       const names = plaintext.filter((name) => this.encrypts(name))
       if (!names.length) return {}

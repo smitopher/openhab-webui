@@ -8,7 +8,7 @@
     </f7-col>
   </f7-block>
   <!-- not in the block, which would cut the popup off -->
-  <secrets-setup v-if="opened" :provider="provider" @closed="onClosed" />
+  <secrets-setup v-if="opened" @closed="onClosed" />
 </template>
 
 <style lang="stylus">
@@ -24,9 +24,8 @@ import { ref } from 'vue'
 import SecretsSetup from '@/components/secrets/secrets-setup.vue'
 
 /**
- * Opens the setup wizard from the settings page of a secrets add-on.
+ * Opens the setup wizard from the settings page of the OpenBao add-on.
  */
-defineProps<{ provider: string }>()
 /** The setup can have changed the settings of the add-on, so the page must load them again */
 const emit = defineEmits<{ closed: [] }>()
 

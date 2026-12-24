@@ -2,14 +2,15 @@ import { f7 } from 'framework7-vue'
 import escape from 'lodash/escape'
 
 import { showAlertDialog } from '@/js/dialog-promises'
-import { getServerErrorMessage } from '@/js/secrets'
+import { CanceledError, getServerErrorMessage } from '@/js/secrets'
 
 const OPENHAB_PASSWORD = 'Your openHAB password'
 
 /**
- * Shows the error of a server as plain text.
+ * Shows the error of a server as plain text. If the user stopped the action, it shows nothing.
  */
 export async function showErrorDialog(err: unknown, title: string): Promise<void> {
+  if (err instanceof CanceledError) return
   await showAlertDialog(escape(await getServerErrorMessage(err)), title)
 }
 
@@ -196,6 +197,35 @@ export async function showOpenBaoLoginDialog(save: (login: OpenBaoLogin) => Prom
     }
   })
   return values && values.userName.trim()
+}
+
+/**
+ * Asks once whether openHAB encrypts passwords.
+ *
+ * @returns the decision, or `null` if the user cancels
+ */
+// oxlint-disable-next-line typescript/promise-function-async
+export function showEncryptPasswordsDialog(): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    let answer: boolean | null = null
+    const choose = (value: boolean) => () => {
+      answer = value
+    }
+    f7.dialog
+      .create({
+        title: 'Encrypt passwords from now on?',
+        text: 'openHAB can encrypt the passwords of Things and channels when you save them, so that a copy of your configuration does not reveal them. You can change this in Settings → Secrets.',
+        verticalButtons: true,
+        destroyOnClose: true,
+        buttons: [
+          { text: 'Encrypt', onClick: choose(true) },
+          { text: 'Do Not Encrypt', onClick: choose(false) },
+          { text: 'Cancel', color: 'gray', keyCodes: [27] }
+        ],
+        on: { closed: () => resolve(answer) }
+      })
+      .open()
+  })
 }
 
 /**

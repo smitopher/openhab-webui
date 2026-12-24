@@ -7,16 +7,25 @@ import ParameterPassword from '@/components/config/controls/parameter-password.v
 import { showAlertDialog } from '@/js/dialog-promises'
 import { ApiError } from '@/js/hey-api'
 import {
+  CanceledError,
   encryptParameters,
+  getEncryptionPolicy,
   getServerErrorMessage,
   isPlaintext,
   parseReference,
   removeEncryptedValues,
+  savePasswordEncryption,
   selectEncryptionProvider
 } from '@/js/secrets'
-import { showErrorDialog } from '@/js/secrets-dialogs'
+import { showEncryptPasswordsDialog, showErrorDialog } from '@/js/secrets-dialogs'
 
-vi.mock('@/api', () => ({ getSecretsStatus: vi.fn(), encryptSecret: vi.fn() }))
+vi.mock('@/api', () => ({
+  getSecretsStatus: vi.fn(),
+  encryptSecret: vi.fn(),
+  getServiceConfig: vi.fn(),
+  updateServiceConfig: vi.fn()
+}))
+vi.mock('@/js/secrets-dialogs', async (original) => ({ ...(await original()), showEncryptPasswordsDialog: vi.fn() }))
 vi.mock('@/js/dialog-promises', () => ({ showAlertDialog: vi.fn(), showToast: vi.fn() }))
 
 const REFERENCE = '${ENCRYPTED:local/v1:b5cf0504:abc}'
@@ -27,6 +36,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   api.encryptSecret.mockResolvedValue({ reference: REFERENCE })
   api.getSecretsStatus.mockResolvedValue(status(['local'], [key()]))
+  api.getServiceConfig.mockResolvedValue({ defaultProvider: 'openbao' })
 })
 
 describe('references', () => {
@@ -63,6 +73,45 @@ describe('selectEncryptionProvider', () => {
   })
 })
 
+describe('getEncryptionPolicy', () => {
+  const current = (keys, values) => ({
+    ...status(
+      keys.map((k) => k.provider),
+      keys
+    ),
+    defaultEncryptionProvider: 'local',
+    ...values
+  })
+  const unused = key({ keyId: undefined })
+  it.each([
+    ['ask', current([unused])],
+    ['on', current([unused], { passwordEncryption: true })],
+    ['off', current([unused], { passwordEncryption: false })],
+    ['off', current([key()], { passwordEncryption: false })],
+    ['on', current([key()])],
+    ['on', current([key({ keyId: undefined, problem: 'no password' })])],
+    ['on', current([unused], { defaultEncryptionProvider: 'openbao' })],
+    ['off', status([], [])]
+  ])('is %s', (policy, value) => expect(getEncryptionPolicy(value)).toBe(policy))
+})
+
+describe('savePasswordEncryption', () => {
+  it('records the choice and keeps the other settings', async () => {
+    await savePasswordEncryption(true, 'openbao')
+    expect(api.updateServiceConfig).toHaveBeenCalledExactlyOnceWith({
+      serviceId: 'org.openhab.secrets',
+      body: { defaultProvider: 'openbao', defaultEncryptionProvider: 'openbao', passwordEncryption: 'on' }
+    })
+  })
+  it('does not choose a provider by itself, and saves nothing without a change', async () => {
+    await savePasswordEncryption(false)
+    expect(api.updateServiceConfig.mock.calls[0][0].body).toEqual({ defaultProvider: 'openbao', passwordEncryption: 'off' })
+    api.getServiceConfig.mockResolvedValue({ passwordEncryption: 'off' })
+    await savePasswordEncryption(false)
+    expect(api.updateServiceConfig).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('encryptParameters', () => {
   it('sends each password with the UID and leaves the configuration unchanged', async () => {
     const configuration = { password: 'correct-horse', token: '${SECRET:a}' }
@@ -83,6 +132,11 @@ it('reads the error message of the server', async () => {
   const response = new Response(JSON.stringify({ error: { message: 'The password is wrong' } }), { status: 403 })
   expect(await getServerErrorMessage(new ApiError('Forbidden', response))).toBe('The password is wrong')
   expect(await getServerErrorMessage(new ApiError('Forbidden', new Response('x', { status: 403 })))).toBe('Forbidden')
+})
+
+it('shows no error if the user canceled', async () => {
+  await showErrorDialog(new CanceledError('x'), 'Not saved')
+  expect(showAlertDialog).not.toHaveBeenCalled()
 })
 
 it('shows the error of a server as text and not as HTML', async () => {
@@ -152,6 +206,65 @@ describe('ConfigSheet', () => {
     const wrapper = await sheet({ password: REFERENCE })
     wrapper.vm.updateParameter(parameters[0], 'correct-horse')
     expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+  })
+  describe('before the user decided', () => {
+    const UNDECIDED = { ...status(['local'], [key({ keyId: undefined })]), defaultEncryptionProvider: 'local' }
+    const edited = async (configuration = {}) => {
+      api.getSecretsStatus.mockResolvedValue(UNDECIDED)
+      const wrapper = await sheet(configuration)
+      wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+      return wrapper
+    }
+
+    it('asks once and encrypts', async () => {
+      showEncryptPasswordsDialog.mockResolvedValue(true)
+      const wrapper = await edited()
+      expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+      expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+      expect(showEncryptPasswordsDialog).toHaveBeenCalledTimes(1)
+      expect(api.updateServiceConfig.mock.calls[0][0].body.passwordEncryption).toBe('on')
+    })
+    it('saves plaintext only after a clear no', async () => {
+      showEncryptPasswordsDialog.mockResolvedValue(false)
+      expect(await (await edited()).vm.encryptPasswords('a:b:c')).toEqual({})
+      expect(api.updateServiceConfig.mock.calls[0][0].body.passwordEncryption).toBe('off')
+    })
+    it('stops the save if the user cancels or the choice cannot be saved', async () => {
+      showEncryptPasswordsDialog.mockResolvedValue(null)
+      const wrapper = await edited()
+      await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow(CanceledError)
+      expect(api.updateServiceConfig).not.toHaveBeenCalled()
+      showEncryptPasswordsDialog.mockResolvedValue(true)
+      api.updateServiceConfig.mockRejectedValueOnce(new Error('Connection lost'))
+      await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('Connection lost')
+      expect(api.encryptSecret).not.toHaveBeenCalled()
+    })
+    it('does not ask without a new password, or if the user chose for this password', async () => {
+      const wrapper = await edited()
+      wrapper.vm.setEncrypts('password', false)
+      expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
+      expect(await (await sheet({ password: 'old' })).vm.encryptPasswords('a:b:c')).toEqual({})
+      expect(await (await edited({ password: REFERENCE })).vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+      expect(showEncryptPasswordsDialog).not.toHaveBeenCalled()
+    })
+  })
+  it('encrypts only by choice, or in place of an encrypted value, when it is off', async () => {
+    api.getSecretsStatus.mockResolvedValue({ ...status(['local'], [key()]), passwordEncryption: false })
+    const wrapper = await sheet({})
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
+    wrapper.vm.setEncrypts('password', true)
+    expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+    const replaced = await sheet({ password: REFERENCE })
+    replaced.vm.updateParameter(parameters[0], 'correct-horse')
+    expect(await replaced.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
+  })
+  it('uses no other provider if the chosen one is missing', async () => {
+    api.getSecretsStatus.mockResolvedValue({ ...status(['local'], [key()]), defaultEncryptionProvider: 'openbao' })
+    const wrapper = await sheet({})
+    wrapper.vm.updateParameter(parameters[0], 'correct-horse')
+    await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('cannot encrypt now')
+    expect(api.encryptSecret).not.toHaveBeenCalled()
   })
   it('waits for the state of the encryption', async () => {
     let answer

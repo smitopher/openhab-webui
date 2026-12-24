@@ -15,7 +15,7 @@
       </f7-col>
     </f7-block>
 
-    <secrets-setup-button v-if="hasSecretsSetup" :provider="name" @closed="onSetupClosed" />
+    <secrets-setup-button v-if="isOpenBao" @closed="onSetupClosed" />
     <openbao-web-ui v-if="isOpenBao && config && originalConfig" :saved="originalConfig" :edited="config" />
 
     <f7-block v-if="configDescription && config" form class="block-narrow">
@@ -161,7 +161,7 @@ import fastDeepEqual from 'fast-deep-equal/es6'
 import debounce from 'debounce'
 import { showToast } from '@/js/dialog-promises'
 import { getOpenBaoParameters, withoutUnusedToken } from '@/js/openbao-settings'
-import { LOCAL, OPENBAO } from '@/js/secrets-setup'
+import { OPENBAO } from '@/js/secrets-setup'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
@@ -199,9 +199,6 @@ export default {
     },
     name() {
       return this.addonId.split('-')[1]
-    },
-    hasSecretsSetup() {
-      return this.type === 'secrets' && [LOCAL, OPENBAO].includes(this.name)
     },
     isOpenBao() {
       return this.type === 'secrets' && this.name === OPENBAO

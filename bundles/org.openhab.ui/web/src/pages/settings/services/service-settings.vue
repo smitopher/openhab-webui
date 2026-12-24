@@ -9,7 +9,7 @@
         @save="save()"
         :f7router />
     </f7-navbar>
-    <secrets-setup-button v-if="serviceId === OPENBAO_SERVICE" :provider="OPENBAO" @closed="loadConfig" />
+    <secrets-setup-button v-if="serviceId === OPENBAO_SERVICE" @closed="loadConfig" />
     <openbao-web-ui v-if="serviceId === OPENBAO_SERVICE && config" :saved="savedConfig" :edited="config" />
     <f7-block v-if="configDescriptions && config" form class="block-narrow">
       <f7-col>
@@ -35,7 +35,7 @@ import OpenbaoWebUi from '@/components/secrets/openbao-web-ui.vue'
 import SecretsSetupButton from '@/components/secrets/secrets-setup-button.vue'
 import { showToast } from '@/js/dialog-promises'
 import { getOpenBaoParameters, withoutUnusedToken } from '@/js/openbao-settings'
-import { OPENBAO, OPENBAO_SERVICE } from '@/js/secrets-setup'
+import { OPENBAO_SERVICE } from '@/js/secrets-setup'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
@@ -50,7 +50,7 @@ export default {
   },
   setup() {
     const { dirty, dirtyIndicator } = useDirty('service-settings-page')
-    return { dirty, dirtyIndicator, OPENBAO, OPENBAO_SERVICE }
+    return { dirty, dirtyIndicator, OPENBAO_SERVICE }
   },
   data() {
     return {

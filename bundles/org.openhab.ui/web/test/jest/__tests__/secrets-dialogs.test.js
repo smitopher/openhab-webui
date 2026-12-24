@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/js/hey-api'
-import { showKeyActionDialog, showOpenBaoLoginDialog } from '@/js/secrets-dialogs'
+import { showEncryptPasswordsDialog, showKeyActionDialog, showOpenBaoLoginDialog } from '@/js/secrets-dialogs'
 
 let dialog
 // a dialog like that of Framework7: it has the content on the page and tells when it closes
@@ -109,5 +109,19 @@ describe('showKeyActionDialog', () => {
     const result = showKeyActionDialog({ title: 'Show', text: 'Shows', button: 'Show' })
     await click('Cancel')
     expect(await result).toBeNull()
+  })
+})
+
+describe('showEncryptPasswordsDialog', () => {
+  it('tells a no from a cancel', async () => {
+    for (const [text, answer] of [
+      ['Encrypt', true],
+      ['Do Not Encrypt', false],
+      ['Cancel', null]
+    ]) {
+      const result = showEncryptPasswordsDialog()
+      await click(text)
+      expect(await result).toBe(answer)
+    }
   })
 })

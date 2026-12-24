@@ -4,17 +4,15 @@ import * as api from '@/api'
 import copyToClipboard from '@/js/clipboard'
 import { showToast } from '@/js/dialog-promises'
 import { ApiError } from '@/js/hey-api'
-import { getServerErrorMessage } from '@/js/secrets'
+import { getServerErrorMessage, LOCAL, savePasswordEncryption } from '@/js/secrets'
 import { showErrorDialog, showHttpsNeededDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
 
 /**
- * The setup of a secrets add-on, for the wizard on the Secrets page and for the step in the first-use wizard.
+ * The setup of the built-in encryption and of OpenBao, for the Secrets page and for the step in the first-use wizard.
  */
 
 export const OPENBAO = 'openbao'
-export const LOCAL = 'local'
 
-const SECRETS_SERVICE = 'org.openhab.secrets'
 const PLATFORM_SERVICE = 'org.openhab.secrets.platform'
 export const OPENBAO_SERVICE = 'org.openhab.secrets.openbao'
 const POLL_INTERVAL = 1000
@@ -33,7 +31,7 @@ export type Translate = (key: string) => string
 
 /**
  * What is left to do for an encryption provider:
- * - `no-hardware`: nothing on this host can protect a key
+ * - `no-hardware`: nothing on this host can protect the key of an add-on
  * - `missing`: the add-on is not installed
  * - `starting`: the state changes soon, without help
  * - `no-key`: openHAB can create the key
@@ -45,7 +43,8 @@ export type Translate = (key: string) => string
 export type SetupStage = 'no-hardware' | 'missing' | 'starting' | 'no-key' | 'commands' | 'problem' | 'recovery-key' | 'ready'
 
 export function getSetupStage(status: api.SecretsStatusDto, provider: string): SetupStage {
-  if (!status.platformBackend) return 'no-hardware'
+  // the built-in encryption needs no hardware
+  if (!status.platformBackend && provider !== LOCAL) return 'no-hardware'
   const key = status.encryptionKeys?.find((k) => k.provider === provider)
   // the parts of an add-on start one after another
   if (!key) return status.encryptionProviders?.includes(provider) ? 'starting' : 'missing'
@@ -108,7 +107,7 @@ export async function prepareProvider(
 ): Promise<api.SecretsStatusDto> {
   const deadline = Date.now() + SETUP_TIMEOUT
   let failingSince: number | null = null
-  let installed = isInstalled
+  let installed = isInstalled || provider === LOCAL
   let notInStoreSince: number | null = null
   let created = false
   for (;;) {
@@ -254,15 +253,6 @@ async function getConnectionProblem(target: OpenBaoTarget, status: api.SecretsSt
 }
 
 /**
- * Makes a provider the one that encrypts new passwords.
- */
-export async function chooseEncryptionProvider(provider: string): Promise<void> {
-  const config = await api.getServiceConfig({ serviceId: SECRETS_SERVICE })
-  if (config?.defaultEncryptionProvider === provider) return
-  await api.updateServiceConfig({ serviceId: SECRETS_SERVICE, body: { ...config, defaultEncryptionProvider: provider } })
-}
-
-/**
  * Turns on the backend that no hardware protects. The user must have typed the confirmation word.
  */
 export async function enableSoftwareKey(): Promise<void> {
@@ -380,7 +370,7 @@ export function useSecretsSetup(t: Translate): SecretsSetup {
     try {
       const last = await (target ? connectOpenBao(target, show(provider), signal) : prepareProvider(provider, show(provider), signal))
       const reached = getSetupStage(last, provider)
-      if (reached === 'recovery-key' || reached === 'ready') await chooseEncryptionProvider(provider)
+      if (reached === 'recovery-key' || reached === 'ready') await savePasswordEncryption(true, provider)
       signal.throwIfAborted()
       running.value = false
       if (reached === 'recovery-key') await save(provider)

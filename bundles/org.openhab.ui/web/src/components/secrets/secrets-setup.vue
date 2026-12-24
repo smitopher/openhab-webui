@@ -1,7 +1,7 @@
 <template>
   <f7-popup opened :close-by-backdrop-click="false" @popup:closed="emit('closed')">
     <f7-page class="secrets-setup">
-      <f7-navbar :title="`Set up ${name}`">
+      <f7-navbar title="Set up OpenBao">
         <f7-nav-right>
           <f7-link popup-close>Close</f7-link>
         </f7-nav-right>
@@ -25,14 +25,8 @@
           <f7-block v-else>
             Hardware of this host protects the keys: {{ backendName }}. A copy of the user data is useless on another computer.
           </f7-block>
-          <f7-block v-if="provider === LOCAL">
-            Local Encryption encrypts passwords on this host. It runs no server and stores no secrets.
-            <template v-if="otherDefault">New passwords are then encrypted with it, and no longer with {{ otherDefault }}.</template>
-          </f7-block>
           <f7-block>
-            <f7-button v-if="provider === LOCAL" large fill color="theme-alt" text="Set up" @click="start" />
-            <f7-button v-else large fill color="theme-alt" text="Next" @click="step = 'mode'" />
-            <f7-block-footer v-if="provider === LOCAL">The setup never replaces a key that exists already.</f7-block-footer>
+            <f7-button large fill color="theme-alt" text="Next" @click="step = 'mode'" />
           </f7-block>
         </template>
         <template v-else>
@@ -242,7 +236,6 @@ import {
   isOtherServer,
   isPrivateConnection,
   isSameServer,
-  LOCAL,
   OPENBAO,
   type OpenBaoMode,
   type OpenBaoSettings,
@@ -251,7 +244,7 @@ import {
 } from '@/js/secrets-setup'
 
 /**
- * The setup wizard of a secrets add-on, for the Secrets page and for the settings page of the add-on.
+ * The setup wizard of OpenBao, for the Secrets page and for the settings page of the add-on.
  */
 const MODES: { mode: OpenBaoMode; title: string; footer: string }[] = [
   {
@@ -268,7 +261,6 @@ const MODES: { mode: OpenBaoMode; title: string; footer: string }[] = [
 const MOVE_WARNING =
   'Stored secrets and encrypted passwords stay on the OpenBao server that openHAB uses now. They do not work with the new one until you enter them again.'
 
-const props = withDefaults(defineProps<{ provider?: string }>(), { provider: OPENBAO })
 const emit = defineEmits<{ closed: [] }>()
 
 const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
@@ -282,13 +274,11 @@ const server = reactive({ url: '', caCertificate: '', namespace: '', roleId: '',
 /** The settings of the add-on before this setup */
 const settings = ref<OpenBaoSettings | null>(null)
 const formProblem = ref('')
-const loaded = computed(() => !!status.value && (props.provider !== OPENBAO || !!settings.value))
+const loaded = computed(() => !!status.value && !!settings.value)
 
-const name = computed(() => (props.provider === LOCAL ? 'Local Encryption' : 'OpenBao'))
-const external = computed(() => props.provider === OPENBAO && mode.value === 'external')
-const key = computed(() => status.value?.encryptionKeys.find((k) => k.provider === props.provider))
+const external = computed(() => mode.value === 'external')
+const key = computed(() => status.value?.encryptionKeys.find((k) => k.provider === OPENBAO))
 const backendName = computed(() => getBackendName(status.value?.platformBackend ?? ''))
-const otherDefault = computed(() => (status.value?.defaultEncryptionProvider === OPENBAO ? 'OpenBao' : null))
 const isPrivate = computed(() => !!status.value && isPrivateConnection(status.value))
 const httpsUrl = computed(() => (status.value ? getHttpsUrl(status.value) : null))
 /** With this backend, only root can store the login */
@@ -303,29 +293,29 @@ const canKeepLogin = computed(
 const target = computed<OpenBaoTarget>(() => (mode.value === 'external' ? { mode: 'external', ...server } : { mode: 'embedded' }))
 const movesAway = computed(() => !!key.value?.keyId && !!settings.value && isOtherServer(settings.value, target.value))
 const progress = computed(() => {
-  if (stage.value === 'missing') return `Installing ${name.value}`
+  if (stage.value === 'missing') return 'Installing OpenBao'
   if (external.value) return 'Connecting to your OpenBao server'
-  if (stage.value === 'starting' && props.provider === OPENBAO) return t('setupwizard.secrets.starting')
-  return `Setting up ${name.value}`
+  if (stage.value === 'starting') return t('setupwizard.secrets.starting')
+  return 'Setting up OpenBao'
 })
 const title = computed(() => {
-  if (running.value) return `Setting up ${name.value}`
-  if (error.value) return `${name.value} is not ready`
+  if (running.value) return 'Setting up OpenBao'
+  if (error.value) return 'OpenBao is not ready'
   if (stage.value === 'recovery-key') return 'Save the recovery key'
   if (stage.value === 'commands') return 'One step for an administrator'
-  return stage.value === 'ready' ? `${name.value} is ready` : `${name.value} is not ready`
+  return stage.value === 'ready' ? 'OpenBao is ready' : 'OpenBao is not ready'
 })
 
 async function start() {
   step.value = 'setup'
-  await setup.run(props.provider, props.provider === OPENBAO ? target.value : undefined)
+  await setup.run(OPENBAO, target.value)
   // the token works only once
   server.wrappingToken = ''
 }
 
 // the settings are saved already, so only the state is new
 async function checkAgain() {
-  await setup.run(props.provider)
+  await setup.run(OPENBAO)
 }
 
 async function tryAgain() {
@@ -333,7 +323,7 @@ async function tryAgain() {
 }
 
 async function saveKey() {
-  await setup.save(props.provider)
+  await setup.save(OPENBAO)
 }
 
 async function connect() {
@@ -345,7 +335,7 @@ async function connect() {
 }
 
 async function back() {
-  step.value = props.provider === LOCAL ? 'protection' : external.value ? 'server' : 'mode'
+  step.value = external.value ? 'server' : 'mode'
   // the setup can have changed the settings
   await load()
 }
@@ -357,7 +347,7 @@ async function useSoftwareKey() {
   } catch (err) {
     await showErrorDialog(err, 'The software key is not in use')
   }
-  await setup.load(props.provider)
+  await setup.load(OPENBAO)
 }
 
 function copyCommands() {
@@ -365,8 +355,8 @@ function copyCommands() {
 }
 
 async function load() {
-  await setup.load(props.provider)
-  if (props.provider !== OPENBAO || error.value) return
+  await setup.load(OPENBAO)
+  if (error.value) return
   try {
     const current = await getOpenBaoSettings()
     if (!settings.value) {

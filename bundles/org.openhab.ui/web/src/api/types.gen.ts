@@ -1324,6 +1324,8 @@ export type EncryptionKeyDto = {
     setupCommand: string;
     exposed: boolean;
     starting: boolean;
+    protection: string;
+    warning: string;
 };
 
 export type EncryptionKeyRequestDto = {
@@ -1346,6 +1348,7 @@ export type SecretsStatusDto = {
     defaultSecretProvider: string;
     encryptionProviders: Array<string>;
     defaultEncryptionProvider: string;
+    passwordEncryption: boolean;
     platformBackend: string;
     encryptionKeys: Array<EncryptionKeyDto>;
     privateConnection: boolean;

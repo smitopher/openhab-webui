@@ -15,68 +15,22 @@
 
     <f7-block v-else-if="status" class="block-narrow secrets-page">
       <f7-col>
-        <f7-list>
-          <f7-list-button
-            v-for="setup in setups"
-            :key="setup.provider"
-            color="theme-alt"
-            :title="setup.done ? `Run the setup of ${setup.name} again` : `Set up ${setup.name}`"
-            @click="setupProvider = setup.provider" />
-        </f7-list>
-
-        <f7-block-title medium>Protection</f7-block-title>
+        <f7-block-title medium>Passwords</f7-block-title>
         <f7-list media-list>
-          <f7-list-item :title="protection.title" :footer="protection.footer">
+          <f7-list-item title="Encrypt new passwords" :footer="policyFooter">
             <template #media>
-              <f7-icon :f7="protection.icon" :color="protection.color" />
+              <f7-icon :f7="policy === 'on' ? 'lock_shield_fill' : 'lock_open'" :color="policy === 'on' ? 'green' : 'gray'" />
+            </template>
+            <template #after>
+              <f7-toggle :key="toggleKey" :checked="policy === 'on'" @toggle:change="setPolicy" />
             </template>
           </f7-list-item>
-          <f7-list-item
-            v-if="!status.platformBackend"
-            link="/developer/log-viewer/"
-            title="Log viewer"
-            footer="The messages of PlatformSecureStorageManager say why">
-            <template #media>
-              <f7-icon f7="doc_text_search" color="gray" />
-            </template>
-          </f7-list-item>
-          <f7-list-item
-            link="/settings/services/org.openhab.secrets.platform"
-            title="Settings"
-            footer="Choose a TPM, a USB token or another backend">
+          <f7-list-item link="/settings/services/org.openhab.secrets" title="Settings" :footer="providerFooter">
             <template #media>
               <f7-icon f7="gear" color="gray" />
             </template>
           </f7-list-item>
         </f7-list>
-
-        <template v-if="!status.platformBackend">
-          <f7-block-title medium>No hardware? Try it anyway</f7-block-title>
-          <f7-list>
-            <f7-list-item
-              title="Software key: NOT SECURE"
-              footer="A file in the user data of openHAB holds the key. Anyone with a copy of the user data or of a backup can read every secret. It protects only a configuration that you share without the user data.">
-              <template #media>
-                <f7-icon f7="exclamationmark_triangle_fill" color="red" />
-              </template>
-            </f7-list-item>
-            <f7-list-button color="red" title="Use a software key" @click="useSoftwareKey" />
-          </f7-list>
-        </template>
-
-        <template v-if="status.platformBackend && !status.encryptionProviders.length">
-          <f7-block-title medium>Encryption</f7-block-title>
-          <f7-list media-list>
-            <f7-list-item
-              link="/addons/secrets/"
-              title="Other secrets add-ons"
-              footer="For example Local Encryption, which only encrypts passwords on this host and runs no server">
-              <template #media>
-                <f7-icon f7="bag_badge_plus" color="gray" />
-              </template>
-            </f7-list-item>
-          </f7-list>
-        </template>
 
         <f7-list v-if="status.encryptionKeys.length && !isPrivate" media-list>
           <f7-list-item
@@ -95,20 +49,36 @@
           </f7-list-item>
         </f7-list>
 
-        <template v-for="key in status.encryptionKeys" :key="key.provider">
-          <f7-block-title medium>Encryption key: {{ key.provider }}</f7-block-title>
+        <template v-for="key in keys" :key="key.provider">
+          <f7-block-title medium>{{ getProviderName(key.provider) }}</f7-block-title>
           <f7-list media-list>
             <f7-list-item :title="keyState(key).title" :footer="keyState(key).footer">
               <template #media>
                 <f7-icon :f7="keyState(key).icon" :color="keyState(key).color" />
               </template>
             </f7-list-item>
-            <f7-list-item
-              v-if="key.exposed"
-              title="An older backup can still open this key"
-              footer="The software backend protected it before. Make a new key, and give your devices new passwords, because the backup also opens the old ones.">
+            <f7-list-item v-if="key.warning" title="Your last change is not complete" :footer="key.warning">
               <template #media>
                 <f7-icon f7="exclamationmark_triangle_fill" color="orange" />
+              </template>
+            </f7-list-item>
+            <f7-list-item
+              v-if="key.exposed"
+              title="An older copy can still open this key"
+              footer="A file in the user data protected it before. If someone else can have a copy of that file, make a new key, and give your devices new passwords, because the copy also opens the old ones.">
+              <template #media>
+                <f7-icon f7="exclamationmark_triangle_fill" color="orange" />
+              </template>
+            </f7-list-item>
+            <f7-list-item
+              v-if="key.protection"
+              :link="key.provider === LOCAL ? '/settings/services/org.openhab.secrets' : '/settings/services/org.openhab.secrets.platform'"
+              title="Protected by"
+              :footer="getProtectionName(key.protection)">
+              <template #media>
+                <f7-icon
+                  :f7="key.protection === 'software' ? 'exclamationmark_triangle_fill' : 'checkmark_shield'"
+                  :color="key.protection === 'software' ? 'red' : 'gray'" />
               </template>
             </f7-list-item>
             <f7-list-item
@@ -173,7 +143,44 @@
         </template>
 
         <f7-block-footer v-if="canEncrypt" class="padding-horizontal">
-          To encrypt a password, open a Thing, enter the password and save.
+          To encrypt a password, open a Thing, enter the password and save. Do this also for the passwords that you saved before.
+        </f7-block-footer>
+
+        <f7-block-title medium>OpenBao</f7-block-title>
+        <f7-list media-list>
+          <f7-list-item :title="protection.title" :footer="protection.footer">
+            <template #media>
+              <f7-icon :f7="protection.icon" :color="protection.color" />
+            </template>
+          </f7-list-item>
+          <f7-list-item
+            v-if="!status.platformBackend"
+            link="/developer/log-viewer/"
+            title="Log viewer"
+            footer="The messages of PlatformSecureStorageManager say why">
+            <template #media>
+              <f7-icon f7="doc_text_search" color="gray" />
+            </template>
+          </f7-list-item>
+          <f7-list-item
+            link="/settings/services/org.openhab.secrets.platform"
+            title="Hardware settings"
+            footer="Choose a TPM, a USB token or another backend">
+            <template #media>
+              <f7-icon f7="gear" color="gray" />
+            </template>
+          </f7-list-item>
+        </f7-list>
+        <f7-list>
+          <f7-list-button
+            color="theme-alt"
+            :title="hasOpenBao ? 'Run the setup of OpenBao again' : 'Set up OpenBao'"
+            @click="setupOpened = true" />
+          <f7-list-button v-if="!status.platformBackend" color="red" title="Use a software key: NOT SECURE" @click="useSoftwareKey" />
+        </f7-list>
+        <f7-block-footer class="padding-horizontal">
+          For advanced users. OpenBao is a server that encrypts passwords and also stores secrets. openHAB can run it on this host, or use
+          your own server.
         </f7-block-footer>
       </f7-col>
     </f7-block>
@@ -182,7 +189,7 @@
       <f7-preloader />
     </f7-block>
 
-    <secrets-setup v-if="setupProvider" :provider="setupProvider" @closed="onSetupClosed" />
+    <secrets-setup v-if="setupOpened" @closed="onSetupClosed" />
   </f7-page>
 </template>
 
@@ -202,9 +209,18 @@ import * as api from '@/api'
 import copyToClipboard from '@/js/clipboard'
 import { showAlertDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
-import { getBackendName, getServerErrorMessage, selectEncryptionProvider } from '@/js/secrets'
+import {
+  getBackendName,
+  getEncryptionPolicy,
+  getProtectionName,
+  getServerErrorMessage,
+  LOCAL,
+  savePasswordEncryption,
+  selectEncryptionProvider
+} from '@/js/secrets'
+import { ApiError } from '@/js/hey-api'
 import { showErrorDialog, showKeyActionDialog, showSoftwareKeyDialog } from '@/js/secrets-dialogs'
-import { enableSoftwareKey, getHttpsUrl, isPrivateConnection, LOCAL, OPENBAO, OPENBAO_SERVICE, saveRecoveryKey } from '@/js/secrets-setup'
+import { enableSoftwareKey, getHttpsUrl, isPrivateConnection, OPENBAO, OPENBAO_SERVICE, saveRecoveryKey } from '@/js/secrets-setup'
 import SecretsSetup from '@/components/secrets/secrets-setup.vue'
 
 export default {
@@ -216,35 +232,39 @@ export default {
     // the recovery key dialog shares its texts with the first-use wizard
     const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
     loadLocaleMessages('setup-wizard', mergeLocaleMessage)
-    return { t, OPENBAO, OPENBAO_SERVICE }
+    return { t, getProtectionName, LOCAL, OPENBAO, OPENBAO_SERVICE }
   },
   data() {
     return {
       status: null,
       error: null,
       httpsUrl: null,
-      setupProvider: null
+      setupOpened: false,
+      toggleKey: 0
     }
   },
   computed: {
     isPrivate() {
       return isPrivateConnection(this.status)
     },
-    /**
-     * OpenBao is the way that openHAB leads to. Local Encryption is an add-on that the user installs, so it has a setup only then.
-     */
-    setups() {
-      const { encryptionKeys, encryptionProviders } = this.status
-      const isInstalled = (provider) => encryptionProviders.includes(provider) || encryptionKeys.some((key) => key.provider === provider)
-      return [
-        { provider: OPENBAO, name: 'OpenBao' },
-        { provider: LOCAL, name: 'Local Encryption' }
-      ]
-        .filter(({ provider }) => provider === OPENBAO || isInstalled(provider))
-        .map((setup) => ({
-          ...setup,
-          done: encryptionKeys.some((key) => key.provider === setup.provider && key.keyId && key.recoveryKeyShown)
-        }))
+    policy() {
+      return getEncryptionPolicy(this.status)
+    },
+    policyFooter() {
+      if (this.policy === 'on') return 'openHAB encrypts the passwords of Things and channels when you save them'
+      if (this.policy === 'ask') return 'openHAB asks you when you save the first password of a Thing or channel'
+      return 'Anyone who can read the configuration can read new passwords'
+    },
+    providerFooter() {
+      const provider = this.status.defaultEncryptionProvider
+      return provider ? `Encrypted by: ${this.getProviderName(provider)}` : 'Choose what encrypts new passwords'
+    },
+    /** The built-in encryption comes first */
+    keys() {
+      return [...this.status.encryptionKeys].sort((a, b) => Number(b.provider === LOCAL) - Number(a.provider === LOCAL))
+    },
+    hasOpenBao() {
+      return this.status.encryptionKeys.some((key) => key.provider === OPENBAO && key.keyId && key.recoveryKeyShown)
     },
     canEncrypt() {
       return selectEncryptionProvider(this.status) !== null
@@ -253,8 +273,8 @@ export default {
       const backend = this.status.platformBackend
       if (!backend) {
         return {
-          title: 'Not set up',
-          footer: 'openHAB has no usable TPM, Secure Enclave or USB token to protect a key',
+          title: 'No hardware',
+          footer: 'openHAB has no usable TPM, Secure Enclave or USB token to protect the key of OpenBao',
           icon: 'shield_slash',
           color: 'orange'
         }
@@ -269,7 +289,7 @@ export default {
       }
       return {
         title: getBackendName(backend),
-        footer: 'Protects the keys of the secrets add-ons',
+        footer: 'Can protect the key of OpenBao',
         icon: 'checkmark_shield_fill',
         color: 'green'
       }
@@ -286,8 +306,26 @@ export default {
       }
     },
     onSetupClosed() {
-      this.setupProvider = null
+      this.setupOpened = false
       void this.load()
+    },
+    getProviderName(provider) {
+      return { [LOCAL]: 'Built-in encryption', [OPENBAO]: 'OpenBao' }[provider] ?? provider
+    },
+    /**
+     * Turns the encryption of new passwords on or off. With the built-in encryption, the user also gets the recovery key right away.
+     */
+    async setPolicy(on) {
+      if (on === (this.policy === 'on')) return
+      await this.run('Nothing was changed', async () => {
+        await savePasswordEncryption(on)
+        const key = this.status.encryptionKeys.find((k) => k.provider === LOCAL)
+        if (!on || this.status.defaultEncryptionProvider !== LOCAL || !key?.writable || key.keyId || key.problem) return
+        await api.createEncryptionKey({ provider: LOCAL })
+        await saveRecoveryKey(LOCAL, this.status, this.t)
+      })
+      // the toggle moved already, and must show the real state also after an error
+      this.toggleKey++
     },
     keyState(key) {
       if (key.problem) return { title: 'There is a problem', footer: key.problem, icon: 'exclamationmark_triangle_fill', color: 'red' }
@@ -303,7 +341,7 @@ export default {
       if (key.writable) {
         return {
           title: 'No key yet',
-          footer: 'The setup creates it, or openHAB creates it when you encrypt the first password',
+          footer: 'openHAB creates it when it encrypts the first password',
           icon: 'lock_open',
           color: 'gray'
         }
@@ -325,21 +363,37 @@ export default {
       await saveRecoveryKey(provider, this.status, this.t)
       await this.load()
     },
-    async restoreKey({ provider, keyId, problem }) {
-      const replace = !!(keyId || problem)
+    async restoreKey({ provider, keyId }) {
       const answers = await showKeyActionDialog({
         title: 'Restore a recovery key',
-        text: replace
+        text: keyId
           ? 'This host already has a key. Passwords that were encrypted with it stop working when you replace it.'
           : 'Enter the recovery key of the host that encrypted your passwords.',
         button: 'Restore',
         recoveryKey: true,
-        word: replace ? 'REPLACE' : undefined
+        word: keyId ? 'REPLACE' : undefined
       })
       if (!answers) return
-      await this.run('Nothing was restored', async () => {
+      const restore = async (replace) => {
         await api.restoreEncryptionKey({ provider, encryptionKeyRequestDto: { ...answers, replace } })
         void showToast('Key restored. Things with its encrypted passwords start now.', 5)
+      }
+      await this.run('Nothing was restored', async () => {
+        try {
+          await restore(!!keyId)
+        } catch (err) {
+          // the recovery key belongs to another key than the one that openHAB cannot open now
+          if (keyId || !(err instanceof ApiError) || err.response.status !== 409) throw err
+          const confirmed = await showKeyActionDialog({
+            title: 'This is the recovery key of another key',
+            text: 'openHAB has a key that it cannot open now, and this recovery key does not belong to it. If you replace that key, the passwords that were encrypted with it stop working.',
+            button: 'Replace',
+            word: 'REPLACE'
+          })
+          if (!confirmed) return
+          answers.password = confirmed.password
+          await restore(true)
+        }
       })
     },
     async resetKey({ provider }) {

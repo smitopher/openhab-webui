@@ -9,7 +9,7 @@ import SecretsSetupFirstUse from '@/components/secrets/secrets-setup-first-use.v
 import { ApiError } from '@/js/hey-api'
 import { selectEncryptionProvider } from '@/js/secrets'
 import { showErrorDialog, showHttpsNeededDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
-import { chooseEncryptionProvider, connectOpenBao, getSetupStage, prepareProvider, saveRecoveryKey } from '@/js/secrets-setup'
+import { connectOpenBao, getSetupStage, prepareProvider, saveRecoveryKey } from '@/js/secrets-setup'
 
 vi.mock('@/api', () => ({
   getSecretsStatus: vi.fn(),
@@ -40,6 +40,7 @@ const status = (encryptionKeys, values) => ({
   httpsPort: 8443,
   ...values
 })
+const LOCAL_KEY = (values) => key({ provider: 'local', writable: true, ...values })
 const NONE = status([])
 const STARTING = status([key({ starting: true })])
 const UNSAVED = status([key({ keyId: 'b5cf0504' })])
@@ -72,14 +73,17 @@ describe('getSetupStage', () => {
     ['ready', READY],
     ['starting', status([], { encryptionProviders: ['openbao'] })]
   ])('is %s', (stage, current) => expect(getSetupStage(current, 'openbao')).toBe(stage))
+  it('needs no hardware for the built-in encryption', () => {
+    expect(getSetupStage(status([LOCAL_KEY()], { platformBackend: undefined }), 'local')).toBe('no-key')
+  })
 })
 
-it('encrypts only with the default provider while it is installed', () => {
+it('encrypts only with the default provider', () => {
   const local = key({ provider: 'local', keyId: '1', recoveryKeyShown: true })
   const both = (values) => status([local, key(values)], { defaultEncryptionProvider: 'openbao' })
   expect(selectEncryptionProvider(both({ keyId: '2' }))).toMatchObject({ provider: 'openbao', ready: true })
   expect(selectEncryptionProvider(both({ problem: 'port in use' }))).toBeNull()
-  expect(selectEncryptionProvider(status([local], { defaultEncryptionProvider: 'openbao' }))).toMatchObject({ provider: 'local' })
+  expect(selectEncryptionProvider(status([local], { defaultEncryptionProvider: 'openbao' }))).toBeNull()
 })
 
 describe('prepareProvider', () => {
@@ -139,14 +143,6 @@ describe('prepareProvider', () => {
     controller.abort()
     await expect(result).rejects.toThrow()
     expect(vi.getTimerCount()).toBe(0)
-  })
-})
-
-it('records the choice and keeps the other settings', async () => {
-  await chooseEncryptionProvider('openbao')
-  expect(api.updateServiceConfig).toHaveBeenCalledExactlyOnceWith({
-    serviceId: 'org.openhab.secrets',
-    body: { defaultProvider: 'openbao', defaultEncryptionProvider: 'openbao' }
   })
 })
 
@@ -267,11 +263,11 @@ describe('SecretsSetup', () => {
     template: '<input :aria-label="label" :value="value" @input="$emit(\'update:value\', $event.target.value)">'
   }
   const slot = { template: '<div><slot /></div>' }
-  const show = async (provider) => {
+  const show = async () => {
     const stubs = { 'f7-button': Button, 'f7-list-item': Item, 'f7-list-input': Input, 'f7-preloader': true }
     for (const name of ['popup', 'page', 'navbar', 'nav-right', 'link', 'block', 'block-title', 'block-footer', 'list'])
       stubs[`f7-${name}`] = slot
-    const wrapper = mount(SecretsSetup, { props: { provider }, global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en' })] } })
+    const wrapper = mount(SecretsSetup, { global: { stubs, plugins: [createI18n({ legacy: false, locale: 'en' })] } })
     await flushPromises()
     return wrapper
   }
@@ -282,7 +278,7 @@ describe('SecretsSetup', () => {
       .trigger('click')
   const field = (wrapper, label) => wrapper.find(`input[aria-label="${label}"]`)
   const showServer = async () => {
-    const wrapper = await show('openbao')
+    const wrapper = await show()
     await press(wrapper, 'Next')
     await wrapper.find('[data-value="external"]').trigger('click')
     await press(wrapper, 'Next')
@@ -290,12 +286,11 @@ describe('SecretsSetup', () => {
   }
   beforeEach(() => api.getServiceConfig.mockResolvedValue({}))
 
-  it('asks first where OpenBao runs and does not offer Local Encryption', async () => {
+  it('asks first where OpenBao runs', async () => {
     answers(READY)
-    const wrapper = await show('openbao')
+    const wrapper = await show()
     await press(wrapper, 'Next')
     expect(wrapper.findAll('label').map((l) => l.text())).toEqual(['On this openHAB host', 'On my own server'])
-    expect(wrapper.text()).not.toContain('Local Encryption')
     expect(wrapper.text()).not.toContain('do not move')
   })
   it('warns before openHAB leaves a server with secrets', async () => {
@@ -336,20 +331,6 @@ describe('SecretsSetup', () => {
         .find((b) => b.text() === 'Connect')
         .attributes('disabled')
     ).toBeUndefined()
-  })
-  it('sets up Local Encryption without a question about a server', async () => {
-    const local = (values) => status([key({ provider: 'local', writable: true, ...values })], { defaultEncryptionProvider: 'openbao' })
-    answers(local(), local(), local({ keyId: '1', recoveryKeyShown: true }))
-    const wrapper = await show('local')
-    expect(wrapper.text()).toContain('no longer with OpenBao')
-    await press(wrapper, 'Set up')
-    await vi.runAllTimersAsync()
-    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'local' })
-    expect(api.updateServiceConfig).toHaveBeenCalledExactlyOnceWith({
-      serviceId: 'org.openhab.secrets',
-      body: { defaultEncryptionProvider: 'local' }
-    })
-    expect(wrapper.text()).toContain('Local Encryption is ready')
   })
 })
 
@@ -401,41 +382,52 @@ describe('SecretsSetupFirstUse', () => {
     expect(api.installAddonById).not.toHaveBeenCalled()
     expect(api.updateServiceConfig).not.toHaveBeenCalled()
   })
-  it('sets up OpenBao and shows the recovery key', async () => {
-    answers(NONE, NONE, STARTING, UNSAVED, READY)
+  it('turns on the built-in encryption and shows the recovery key, also without hardware', async () => {
+    const current = (values, more) =>
+      status([LOCAL_KEY(values)], { platformBackend: undefined, defaultEncryptionProvider: 'local', ...more })
+    answers(current(), current(), current({ keyId: '1' }), current({ keyId: '1', recoveryKeyShown: true }))
     const wrapper = await show()
-    await button(wrapper, 'Set Up OpenBao').trigger('click')
+    expect(button(wrapper, 'Use OpenBao Instead')).toBeUndefined()
+    await button(wrapper, 'Encrypt My Passwords').trigger('click')
     await vi.runAllTimersAsync()
+    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'local' })
+    expect(api.installAddonById).not.toHaveBeenCalled()
+    expect(api.updateServiceConfig.mock.calls[0][0].body).toMatchObject({ defaultEncryptionProvider: 'local', passwordEncryption: 'on' })
     expect(showRecoveryKeyDialog).toHaveBeenCalledTimes(1)
-    expect(api.updateServiceConfig).toHaveBeenCalledTimes(1)
     await button(wrapper, 'Next').trigger('click')
     expect(wrapper.emitted('next')).toHaveLength(1)
   })
-  it('asks also when OpenBao runs already, and records the choice', async () => {
-    for (const current of [STARTING, UNSAVED, READY, status([key({ problem: 'port in use' })])]) {
-      vi.clearAllMocks()
-      answers(current, READY)
-      const wrapper = await show()
-      expect(button(wrapper, 'Set Up Later')).toBeDefined()
-      expect(button(wrapper, 'Next')).toBeUndefined()
-      await button(wrapper, 'Set Up OpenBao').trigger('click')
-      await vi.runAllTimersAsync()
-      expect(api.updateServiceConfig).toHaveBeenCalledTimes(1)
-      expect(wrapper.text()).toContain('OpenBao is ready')
-      expect(button(wrapper, 'Next')).toBeDefined()
-    }
-  })
-  it('does not change the choice of another add-on', async () => {
-    const local = key({ provider: 'local', keyId: '1', recoveryKeyShown: true })
-    answers(status([local, key({ keyId: '2' })], { defaultEncryptionProvider: 'local' }))
+  it('sets up OpenBao instead and shows the recovery key', async () => {
+    const both = (current) => ({ ...current, defaultEncryptionProvider: 'local', encryptionKeys: [LOCAL_KEY(), ...current.encryptionKeys] })
+    answers(both(NONE), both(NONE), both(STARTING), both(UNSAVED), both(READY))
     const wrapper = await show()
-    expect(wrapper.text()).toContain('already encrypts your passwords')
-    expect(button(wrapper, 'Set Up OpenBao')).toBeUndefined()
+    await button(wrapper, 'Use OpenBao Instead').trigger('click')
+    await vi.runAllTimersAsync()
+    expect(api.createEncryptionKey).not.toHaveBeenCalled()
+    expect(showRecoveryKeyDialog).toHaveBeenCalledTimes(1)
+    expect(api.updateServiceConfig.mock.calls[0][0].body).toMatchObject({ defaultEncryptionProvider: 'openbao', passwordEncryption: 'on' })
     expect(button(wrapper, 'Next')).toBeDefined()
+  })
+  it('asks also when OpenBao runs already without a choice', async () => {
+    answers(status([LOCAL_KEY(), key({ keyId: '2' })], { defaultEncryptionProvider: 'local' }))
+    const wrapper = await show()
+    expect(button(wrapper, 'Encrypt My Passwords')).toBeDefined()
+    expect(button(wrapper, 'Next')).toBeUndefined()
+  })
+  it('does not change an earlier choice', async () => {
+    for (const provider of ['local', 'openbao']) {
+      const current = status([key({ provider, keyId: '1', recoveryKeyShown: true })], { defaultEncryptionProvider: provider })
+      answers(current, current)
+      const wrapper = await show()
+      expect(wrapper.text()).toContain('openHAB encrypts the passwords')
+      expect(button(wrapper, 'Encrypt My Passwords')).toBeUndefined()
+      expect(button(wrapper, 'Next')).toBeDefined()
+      api.getSecretsStatus.mockReset()
+    }
   })
   it('reminds the user of a recovery key that is not saved', async () => {
     const chosen = { ...UNSAVED, defaultEncryptionProvider: 'openbao' }
-    answers(chosen, chosen)
+    answers(chosen, chosen, chosen)
     showKeyActionDialog.mockResolvedValue(null)
     const wrapper = await show()
     expect(showKeyActionDialog).not.toHaveBeenCalled()
@@ -444,25 +436,35 @@ describe('SecretsSetupFirstUse', () => {
     expect(wrapper.text()).toContain('Your recovery key is not saved yet')
     expect(button(wrapper, 'Next')).toBeDefined()
   })
-  it('shows why OpenBao does not work and tries again', async () => {
-    answers(status([key({ problem: 'port 8210 is in use' })], { defaultEncryptionProvider: 'openbao' }), READY)
+  it('shows why OpenBao does not work, tries again, and offers the built-in encryption', async () => {
+    const broken = status([key({ problem: 'port 8210 is in use' })], { defaultEncryptionProvider: 'openbao' })
+    answers(broken, broken, READY)
     const wrapper = await show()
     expect(wrapper.text()).toContain('port 8210 is in use')
+    expect(button(wrapper, 'Encrypt My Passwords')).toBeDefined()
     await button(wrapper, 'Try Again').trigger('click')
     await vi.runAllTimersAsync()
-    expect(wrapper.text()).toContain('OpenBao is ready')
+    expect(wrapper.text()).toContain('openHAB encrypts the passwords')
   })
-  it('sends the user to the Secrets page when this host needs more', async () => {
-    for (const current of [status([], { platformBackend: undefined }), status([key({ setupCommand: 'sudo x' })])]) {
-      answers(current)
-      const wrapper = await show()
-      expect(wrapper.text()).toContain('Settings → Secrets')
-      expect(button(wrapper, 'Set Up OpenBao')).toBeUndefined()
-      expect(wrapper.text()).not.toContain('INSECURE')
-    }
+  it('offers the built-in encryption when an administrator must set up OpenBao', async () => {
+    const waiting = status([key({ setupCommand: 'sudo x' })], { defaultEncryptionProvider: 'openbao' })
+    answers(waiting, waiting)
+    const wrapper = await show()
+    expect(wrapper.text()).toContain('Settings → Secrets')
+    expect(button(wrapper, 'Encrypt My Passwords')).toBeDefined()
+    expect(button(wrapper, 'Use OpenBao Instead')).toBeUndefined()
   })
   it('opens no dialog after the user went to another step', async () => {
     answers(STARTING, STARTING, UNSAVED)
+    const wrapper = await show()
+    await button(wrapper, 'Use OpenBao Instead').trigger('click')
+    await button(wrapper, 'Set Up Later')?.trigger('click')
+    await wrapper.setProps({ active: false })
+    await vi.runAllTimersAsync()
+    expect(showKeyActionDialog).not.toHaveBeenCalled()
+  })
+  it('opens no dialog after the user skips', async () => {
+    answers(STARTING)
     const wrapper = await show()
     await button(wrapper, 'Set Up Later').trigger('click')
     await wrapper.setProps({ active: false })

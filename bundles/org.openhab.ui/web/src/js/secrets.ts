@@ -45,6 +45,11 @@ export function containsReference(value: unknown): boolean {
   return typeof value === 'string' && value !== '' && !isPlaintext(value)
 }
 
+/** The id of the encryption that is a part of openHAB. Every other provider comes from an add-on. */
+export const LOCAL = 'local'
+
+const SECRETS_SERVICE = 'org.openhab.secrets'
+
 export interface EncryptionOffer {
   provider: string
   /** Whether openHAB can encrypt with this provider now. Without a managed key, only an attempt can tell. */
@@ -59,6 +64,13 @@ const BACKENDS: Record<string, string> = {
   pkcs11: 'A hardware token'
 }
 
+const PROTECTIONS: Record<string, string> = {
+  generated: 'A random password in the user data of openHAB, which only openHAB can read',
+  file: 'The master password in your file',
+  environment: 'The master password in the environment variable OPENHAB_SECRETS_PASSWORD',
+  software: 'NOT SECURE: a software key'
+}
+
 /**
  * Returns the name of the hardware behind a platform backend, for the user.
  */
@@ -67,14 +79,21 @@ export function getBackendName(backend: string): string {
 }
 
 /**
- * Selects the provider that encrypts passwords. The default provider of the server is the only choice while it is installed, so that a
- * problem with it does not move passwords to another provider. Without a default, a provider with a usable key comes first.
+ * Returns what protects the key of an encryption provider, for the user.
+ */
+export function getProtectionName(protection: string): string {
+  return PROTECTIONS[protection] ?? getBackendName(protection)
+}
+
+/**
+ * Selects the provider that encrypts passwords. The default provider of the server is the only choice, also if it is missing or has a
+ * problem, so that passwords do not move to another provider without the user. Without a default, a provider with a usable key comes first.
  */
 export function selectEncryptionProvider(status: api.SecretsStatusDto): EncryptionOffer | null {
   let keys = status.encryptionKeys ?? []
   let providers = status.encryptionProviders ?? []
   const preferred = status.defaultEncryptionProvider
-  if (preferred && (providers.includes(preferred) || keys.some((key) => key.provider === preferred))) {
+  if (preferred) {
     keys = keys.filter((key) => key.provider === preferred)
     providers = providers.filter((provider) => provider === preferred)
   }
@@ -85,11 +104,34 @@ export function selectEncryptionProvider(status: api.SecretsStatusDto): Encrypti
 }
 
 /**
- * Checks whether the user expects encryption: an add-on manages a key on this host, even if the key does not work now.
+ * Whether openHAB encrypts new passwords:
+ * - `on`: always, and it must not save plaintext if that fails
+ * - `off`: only where the user wants it
+ * - `ask`: the user did not decide yet
  */
-export function expectsEncryption(status: api.SecretsStatusDto): boolean {
-  return !!status.encryptionKeys?.length
+export type EncryptionPolicy = 'on' | 'off' | 'ask'
+
+export function getEncryptionPolicy(status: api.SecretsStatusDto): EncryptionPolicy {
+  if (typeof status.passwordEncryption === 'boolean') return status.passwordEncryption ? 'on' : 'off'
+  const provider = status.defaultEncryptionProvider
+  if (!provider) return status.encryptionKeys?.length ? 'on' : 'off'
+  const key = status.encryptionKeys?.find((k) => k.provider === provider)
+  // the built-in encryption is always there, so without a key nobody used it yet
+  return provider === LOCAL && key && !key.keyId && !key.problem && !key.setupCommand ? 'ask' : 'on'
 }
+
+/**
+ * Saves whether openHAB encrypts new passwords, and optionally with which provider.
+ */
+export async function savePasswordEncryption(on: boolean, provider?: string): Promise<void> {
+  const config = (await api.getServiceConfig({ serviceId: SECRETS_SERVICE })) ?? {}
+  const body = { ...config, passwordEncryption: on ? 'on' : 'off', ...(provider && { defaultEncryptionProvider: provider }) }
+  if (config.passwordEncryption === body.passwordEncryption && (!provider || config.defaultEncryptionProvider === provider)) return
+  await api.updateServiceConfig({ serviceId: SECRETS_SERVICE, body })
+}
+
+/** The user stopped an action, so there is no error to show */
+export class CanceledError extends Error {}
 
 /**
  * Encrypts passwords for a Thing or channel. It returns the references and leaves the configuration as it is, so that nothing changes if
