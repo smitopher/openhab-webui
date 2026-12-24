@@ -32,6 +32,10 @@
           </f7-list-item>
         </f7-list>
 
+        <f7-block-footer v-if="canEncrypt" class="padding-horizontal">
+          To encrypt a password, open a Thing, enter the password and save. Do this also for the passwords that you saved before.
+        </f7-block-footer>
+
         <f7-list v-if="status.encryptionKeys.length && !isPrivate" media-list>
           <f7-list-item
             title="Recovery key, restore and reset need HTTPS"
@@ -142,11 +146,7 @@
           </template>
         </template>
 
-        <f7-block-footer v-if="canEncrypt" class="padding-horizontal">
-          To encrypt a password, open a Thing, enter the password and save. Do this also for the passwords that you saved before.
-        </f7-block-footer>
-
-        <f7-block-title medium>OpenBao</f7-block-title>
+        <f7-block-title medium>Setup of OpenBao</f7-block-title>
         <f7-list media-list>
           <f7-list-item :title="protection.title" :footer="protection.footer">
             <template #media>
