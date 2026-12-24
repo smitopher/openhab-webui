@@ -148,7 +148,7 @@
           </template>
         </template>
 
-        <f7-block-title medium>Setup of OpenBao</f7-block-title>
+        <f7-block-title medium>Hardware</f7-block-title>
         <f7-list media-list>
           <f7-list-item :title="protection.title" :footer="protection.footer">
             <template #media>
@@ -167,12 +167,14 @@
           <f7-list-item
             link="/settings/services/org.openhab.secrets.platform"
             title="Hardware settings"
-            footer="Choose a TPM, a USB token or another backend">
+            footer="Choose a TPM, or set up a USB security key, such as a YubiKey">
             <template #media>
               <f7-icon f7="gear" color="gray" />
             </template>
           </f7-list-item>
         </f7-list>
+
+        <f7-block-title medium>Setup of OpenBao</f7-block-title>
         <f7-list>
           <f7-list-button
             color="theme-alt"
@@ -214,6 +216,7 @@ import { loadLocaleMessages } from '@/js/i18n'
 import {
   getBackendName,
   getEncryptionPolicy,
+  getHardwareOffer,
   getProtectionName,
   getServerErrorMessage,
   BUILT_IN,
@@ -275,8 +278,9 @@ export default {
       const backend = this.status.platformBackend
       if (!backend) {
         return {
-          title: 'No hardware',
-          footer: 'openHAB has no usable TPM, Secure Enclave or USB token to protect the key of OpenBao',
+          title: 'No hardware found',
+          footer:
+            'openHAB found no TPM or Secure Enclave that it can use. A USB security key needs its settings first. OpenBao needs hardware, and the built-in encryption works without it.',
           icon: 'shield_slash',
           color: 'orange'
         }
@@ -291,7 +295,9 @@ export default {
       }
       return {
         title: getBackendName(backend),
-        footer: 'Can protect the key of OpenBao',
+        footer: getHardwareOffer(this.status)
+          ? 'Can also protect the built-in encryption. Choose it there under “Protected by”.'
+          : 'Can protect the keys of OpenBao and of the built-in encryption',
         icon: 'checkmark_shield_fill',
         color: 'green'
       }

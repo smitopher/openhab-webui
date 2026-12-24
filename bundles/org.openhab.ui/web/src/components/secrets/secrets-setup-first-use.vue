@@ -27,7 +27,10 @@
       </p>
       <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.save')" @click="setup.save(provider)" />
     </template>
-    <p v-else-if="chosen && stage === 'ready'">{{ t('setupwizard.secrets.ready') }}</p>
+    <template v-else-if="chosen && stage === 'ready'">
+      <p>{{ t('setupwizard.secrets.ready') }}</p>
+      <p v-if="hardware">{{ t(`setupwizard.secrets.hardware.${hardware}`) }} {{ t('setupwizard.secrets.hardware.later') }}</p>
+    </template>
     <template v-else>
       <p v-if="chosen && stage === 'commands'">{{ t('setupwizard.secrets.commands') }}</p>
       <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.setup')" @click="run(BUILT_IN)" />
@@ -59,7 +62,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-import { getEncryptionPolicy, BUILT_IN } from '@/js/secrets'
+import { getEncryptionPolicy, getHardwareOffer, BUILT_IN } from '@/js/secrets'
 import { OPENBAO, type Translate, useSecretsSetup } from '@/js/secrets-setup'
 
 /**
@@ -83,6 +86,8 @@ const attempted = ref(false)
 /** An add-on can run without a choice of the user, for example when it is part of the installation. Then the wizard still asks. */
 const chosen = computed(() => attempted.value || (!!status.value && getEncryptionPolicy(status.value) === 'on'))
 const problem = computed(() => status.value?.encryptionKeys.find((key) => key.provider === provider.value)?.problem)
+/** Hardware that the user can set up later for the built-in encryption. OpenBao uses it already. */
+const hardware = computed(() => (provider.value === BUILT_IN && status.value ? getHardwareOffer(status.value) : null))
 const finished = computed(
   () => !running.value && !error.value && chosen.value && (stage.value === 'ready' || stage.value === 'recovery-key')
 )

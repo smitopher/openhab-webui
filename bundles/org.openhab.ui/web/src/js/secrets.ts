@@ -78,6 +78,20 @@ export function getBackendName(backend: string): string {
   return BACKENDS[backend] ?? backend
 }
 
+/** The hardware that the user can set up later. `none` means that openHAB found nothing by itself, but a USB token is possible. */
+export type HardwareOffer = 'tpm' | 'enclave' | 'token' | 'none'
+
+const HARDWARE: Record<string, HardwareOffer> = { 'systemd-creds': 'tpm', cng: 'tpm', 'secure-enclave': 'enclave', pkcs11: 'token' }
+
+/**
+ * Returns the hardware that could protect the key of the built-in encryption better than the file does that openHAB makes, or `null` if the
+ * user chose the protection already.
+ */
+export function getHardwareOffer(status: api.SecretsStatusDto): HardwareOffer | null {
+  const key = status.encryptionKeys?.find((k) => k.provider === BUILT_IN)
+  return key?.protection === 'generated' ? (HARDWARE[status.platformBackend] ?? 'none') : null
+}
+
 /**
  * Returns what protects the key of an encryption provider, for the user.
  */

@@ -57,6 +57,12 @@ it('shows the built-in encryption first', async () => {
   expect(page.keys.map((k) => k.provider)).toEqual(['openhab', 'openbao'])
 })
 
+it('says that hardware which is not in use can protect the built-in encryption', async () => {
+  expect((await show([key()], { platformBackend: 'cng' })).protection.footer).toContain('Can also protect the built-in encryption')
+  expect((await show([key({ protection: 'cng' })], { platformBackend: 'cng' })).protection.footer).not.toContain('also')
+  expect((await show([key()])).protection.title).toBe('No hardware found')
+})
+
 describe('setPolicy', () => {
   it('creates the built-in key and offers the recovery key', async () => {
     api.takeEncryptionRecoveryKey.mockResolvedValue({ recoveryKey: 'test-key' })

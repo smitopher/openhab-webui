@@ -397,6 +397,37 @@ describe('SecretsSetupFirstUse', () => {
     await button(wrapper, 'Next').trigger('click')
     expect(wrapper.emitted('next')).toHaveLength(1)
   })
+  it.each([
+    ['systemd-creds', 'found a TPM'],
+    ['secure-enclave', 'found the Secure Enclave'],
+    ['pkcs11', 'Your hardware token'],
+    [undefined, 'A USB security key'],
+    ['software', 'A USB security key']
+  ])('says after the setup that hardware can protect the key later, with the backend %s', async (platformBackend, text) => {
+    const done = LOCAL_KEY({ keyId: '1', recoveryKeyShown: true, protection: 'generated' })
+    const current = status([done], { platformBackend, defaultEncryptionProvider: 'openhab', passwordEncryption: true })
+    answers(current)
+    const wrapper = await show()
+    expect(wrapper.text()).toContain(text)
+    expect(wrapper.text()).toContain('Settings → Secrets → Hardware')
+  })
+  it('does not offer hardware to a user who chose the protection or OpenBao', async () => {
+    const chosen = (provider, protection) =>
+      status(
+        [LOCAL_KEY({ protection }), key({ keyId: '1', recoveryKeyShown: true })].map((k) => ({ ...k, keyId: '1', recoveryKeyShown: true })),
+        {
+          defaultEncryptionProvider: provider,
+          passwordEncryption: true
+        }
+      )
+    for (const current of [chosen('openhab', 'cng'), chosen('openhab', 'file'), chosen('openbao', 'generated')]) {
+      answers(current, current)
+      const wrapper = await show()
+      expect(wrapper.text()).toContain('openHAB encrypts the passwords')
+      expect(wrapper.text()).not.toContain('Hardware')
+      api.getSecretsStatus.mockReset()
+    }
+  })
   it('sets up OpenBao instead and shows the recovery key', async () => {
     const both = (current) => ({
       ...current,
