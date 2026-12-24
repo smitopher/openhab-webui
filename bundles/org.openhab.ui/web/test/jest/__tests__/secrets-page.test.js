@@ -25,12 +25,12 @@ vi.mock('@/js/secrets-dialogs', () => ({
   showSoftwareKeyDialog: vi.fn()
 }))
 
-const key = (values) => ({ provider: 'local', recoveryKeyShown: true, writable: true, protection: 'generated', ...values })
+const key = (values) => ({ provider: 'openhab', recoveryKeyShown: true, writable: true, protection: 'generated', ...values })
 const show = async (keys, values) => {
   api.getSecretsStatus.mockResolvedValue({
     secretProviders: [],
     encryptionProviders: keys.map((k) => k.provider),
-    defaultEncryptionProvider: 'local',
+    defaultEncryptionProvider: 'openhab',
     encryptionKeys: keys,
     privateConnection: true,
     ...values
@@ -54,7 +54,7 @@ beforeEach(() => {
 
 it('shows the built-in encryption first', async () => {
   const page = await show([key({ provider: 'openbao' }), key()])
-  expect(page.keys.map((k) => k.provider)).toEqual(['local', 'openbao'])
+  expect(page.keys.map((k) => k.provider)).toEqual(['openhab', 'openbao'])
 })
 
 describe('setPolicy', () => {
@@ -64,7 +64,7 @@ describe('setPolicy', () => {
     expect(page.policy).toBe('ask')
     await page.setPolicy(true)
     expect(api.updateServiceConfig.mock.calls[0][0].body).toEqual({ passwordEncryption: 'on' })
-    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'local' })
+    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'openhab' })
     expect(api.takeEncryptionRecoveryKey).toHaveBeenCalledTimes(1)
   })
   it('creates no key if one exists, if it is turned off, or if another provider encrypts', async () => {

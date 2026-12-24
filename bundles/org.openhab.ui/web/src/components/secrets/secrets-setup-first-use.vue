@@ -16,7 +16,7 @@
         color="theme-alt"
         class="margin-top"
         :text="t('setupwizard.secrets.setup')"
-        @click="run(LOCAL)" />
+        @click="run(BUILT_IN)" />
     </template>
     <div v-else-if="!stage" class="text-align-center">
       <f7-preloader />
@@ -30,7 +30,7 @@
     <p v-else-if="chosen && stage === 'ready'">{{ t('setupwizard.secrets.ready') }}</p>
     <template v-else>
       <p v-if="chosen && stage === 'commands'">{{ t('setupwizard.secrets.commands') }}</p>
-      <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.setup')" @click="run(LOCAL)" />
+      <f7-button large fill color="theme-alt" :text="t('setupwizard.secrets.setup')" @click="run(BUILT_IN)" />
       <template v-if="status?.platformBackend && !(chosen && stage === 'commands')">
         <f7-button large color="theme-alt" class="margin-top" :text="t('setupwizard.secrets.openbao')" @click="run(OPENBAO)" />
         <f7-block-footer>
@@ -59,7 +59,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-import { getEncryptionPolicy, LOCAL } from '@/js/secrets'
+import { getEncryptionPolicy, BUILT_IN } from '@/js/secrets'
 import { OPENBAO, type Translate, useSecretsSetup } from '@/js/secrets-setup'
 
 /**
@@ -77,7 +77,7 @@ const setup = useSecretsSetup((key) => props.t(key))
 const { status, stage, running, error } = setup
 
 /** The provider that the user chose here or earlier */
-const provider = ref(LOCAL)
+const provider = ref(BUILT_IN)
 /** The user tried the setup in this wizard */
 const attempted = ref(false)
 /** An add-on can run without a choice of the user, for example when it is part of the installation. Then the wizard still asks. */

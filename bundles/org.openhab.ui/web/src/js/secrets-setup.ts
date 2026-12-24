@@ -4,7 +4,7 @@ import * as api from '@/api'
 import copyToClipboard from '@/js/clipboard'
 import { showToast } from '@/js/dialog-promises'
 import { ApiError } from '@/js/hey-api'
-import { getServerErrorMessage, LOCAL, savePasswordEncryption } from '@/js/secrets'
+import { getServerErrorMessage, BUILT_IN, savePasswordEncryption } from '@/js/secrets'
 import { showErrorDialog, showHttpsNeededDialog, showKeyActionDialog, showRecoveryKeyDialog } from '@/js/secrets-dialogs'
 
 /**
@@ -44,7 +44,7 @@ export type SetupStage = 'no-hardware' | 'missing' | 'starting' | 'no-key' | 'co
 
 export function getSetupStage(status: api.SecretsStatusDto, provider: string): SetupStage {
   // the built-in encryption needs no hardware
-  if (!status.platformBackend && provider !== LOCAL) return 'no-hardware'
+  if (!status.platformBackend && provider !== BUILT_IN) return 'no-hardware'
   const key = status.encryptionKeys?.find((k) => k.provider === provider)
   // the parts of an add-on start one after another
   if (!key) return status.encryptionProviders?.includes(provider) ? 'starting' : 'missing'
@@ -107,7 +107,7 @@ export async function prepareProvider(
 ): Promise<api.SecretsStatusDto> {
   const deadline = Date.now() + SETUP_TIMEOUT
   let failingSince: number | null = null
-  let installed = isInstalled || provider === LOCAL
+  let installed = isInstalled || provider === BUILT_IN
   let notInStoreSince: number | null = null
   let created = false
   for (;;) {

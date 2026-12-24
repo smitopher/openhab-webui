@@ -28,14 +28,14 @@ vi.mock('@/api', () => ({
 vi.mock('@/js/secrets-dialogs', async (original) => ({ ...(await original()), showEncryptPasswordsDialog: vi.fn() }))
 vi.mock('@/js/dialog-promises', () => ({ showAlertDialog: vi.fn(), showToast: vi.fn() }))
 
-const REFERENCE = '${ENCRYPTED:local/v1:b5cf0504:abc}'
-const key = (values) => ({ provider: 'local', keyId: 'b5cf0504', recoveryKeyShown: true, writable: true, ...values })
+const REFERENCE = '${ENCRYPTED:openhab/v1:b5cf0504:abc}'
+const key = (values) => ({ provider: 'openhab', keyId: 'b5cf0504', recoveryKeyShown: true, writable: true, ...values })
 const status = (encryptionProviders, encryptionKeys) => ({ secretProviders: [], encryptionProviders, encryptionKeys })
 
 beforeEach(() => {
   vi.clearAllMocks()
   api.encryptSecret.mockResolvedValue({ reference: REFERENCE })
-  api.getSecretsStatus.mockResolvedValue(status(['local'], [key()]))
+  api.getSecretsStatus.mockResolvedValue(status(['openhab'], [key()]))
   api.getServiceConfig.mockResolvedValue({ defaultProvider: 'openbao' })
 })
 
@@ -60,12 +60,12 @@ describe('references', () => {
 
 describe('selectEncryptionProvider', () => {
   it('prefers a provider with a usable key', () => {
-    expect(selectEncryptionProvider(status(['openbao', 'local'], [key()]))).toMatchObject({ provider: 'local', ready: true })
-    expect(selectEncryptionProvider(status(['local'], [key({ keyId: undefined })]))).toMatchObject({ provider: 'local', ready: true })
+    expect(selectEncryptionProvider(status(['openbao', 'openhab'], [key()]))).toMatchObject({ provider: 'openhab', ready: true })
+    expect(selectEncryptionProvider(status(['openhab'], [key({ keyId: undefined })]))).toMatchObject({ provider: 'openhab', ready: true })
   })
   it('does not offer a provider that cannot encrypt', () => {
-    expect(selectEncryptionProvider(status(['local'], [key({ problem: 'no TPM' })]))).toBeNull()
-    expect(selectEncryptionProvider(status(['local'], [key({ keyId: undefined, writable: false })]))).toBeNull()
+    expect(selectEncryptionProvider(status(['openhab'], [key({ problem: 'no TPM' })]))).toBeNull()
+    expect(selectEncryptionProvider(status(['openhab'], [key({ keyId: undefined, writable: false })]))).toBeNull()
     expect(selectEncryptionProvider(status([], []))).toBeNull()
   })
   it('does not call a provider ready if it reports no key', () => {
@@ -79,7 +79,7 @@ describe('getEncryptionPolicy', () => {
       keys.map((k) => k.provider),
       keys
     ),
-    defaultEncryptionProvider: 'local',
+    defaultEncryptionProvider: 'openhab',
     ...values
   })
   const unused = key({ keyId: undefined })
@@ -115,16 +115,16 @@ describe('savePasswordEncryption', () => {
 describe('encryptParameters', () => {
   it('sends each password with the UID and leaves the configuration unchanged', async () => {
     const configuration = { password: 'correct-horse', token: '${SECRET:a}' }
-    expect(await encryptParameters('local', 'a:b:c', ['password', 'token'], configuration)).toEqual({ password: REFERENCE })
+    expect(await encryptParameters('openhab', 'a:b:c', ['password', 'token'], configuration)).toEqual({ password: REFERENCE })
     expect(api.encryptSecret).toHaveBeenCalledExactlyOnceWith({
-      provider: 'local',
+      provider: 'openhab',
       encryptRequestDto: { uid: 'a:b:c', parameter: 'password', value: 'correct-horse' }
     })
     expect(configuration.password).toBe('correct-horse')
   })
   it('fails if the answer is not a reference', async () => {
     api.encryptSecret.mockResolvedValue({ reference: 'correct-horse' })
-    await expect(encryptParameters('local', 'a:b:c', ['password'], { password: 'correct-horse' })).rejects.toThrow()
+    await expect(encryptParameters('openhab', 'a:b:c', ['password'], { password: 'correct-horse' })).rejects.toThrow()
   })
 })
 
@@ -182,7 +182,7 @@ describe('ConfigSheet', () => {
     await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('no key')
   })
   it('saves no plaintext without the consent of the user if the key does not work', async () => {
-    api.getSecretsStatus.mockResolvedValue(status(['local'], [key({ keyId: undefined, problem: 'no token' })]))
+    api.getSecretsStatus.mockResolvedValue(status(['openhab'], [key({ keyId: undefined, problem: 'no token' })]))
     const wrapper = await sheet({ host: 'x' })
     expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
     wrapper.vm.updateParameter(parameters[0], 'correct-horse')
@@ -208,7 +208,7 @@ describe('ConfigSheet', () => {
     expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
   })
   describe('before the user decided', () => {
-    const UNDECIDED = { ...status(['local'], [key({ keyId: undefined })]), defaultEncryptionProvider: 'local' }
+    const UNDECIDED = { ...status(['openhab'], [key({ keyId: undefined })]), defaultEncryptionProvider: 'openhab' }
     const edited = async (configuration = {}) => {
       api.getSecretsStatus.mockResolvedValue(UNDECIDED)
       const wrapper = await sheet(configuration)
@@ -249,7 +249,7 @@ describe('ConfigSheet', () => {
     })
   })
   it('encrypts only by choice, or in place of an encrypted value, when it is off', async () => {
-    api.getSecretsStatus.mockResolvedValue({ ...status(['local'], [key()]), passwordEncryption: false })
+    api.getSecretsStatus.mockResolvedValue({ ...status(['openhab'], [key()]), passwordEncryption: false })
     const wrapper = await sheet({})
     wrapper.vm.updateParameter(parameters[0], 'correct-horse')
     expect(await wrapper.vm.encryptPasswords('a:b:c')).toEqual({})
@@ -260,7 +260,7 @@ describe('ConfigSheet', () => {
     expect(await replaced.vm.encryptPasswords('a:b:c')).toEqual({ password: REFERENCE })
   })
   it('uses no other provider if the chosen one is missing', async () => {
-    api.getSecretsStatus.mockResolvedValue({ ...status(['local'], [key()]), defaultEncryptionProvider: 'openbao' })
+    api.getSecretsStatus.mockResolvedValue({ ...status(['openhab'], [key()]), defaultEncryptionProvider: 'openbao' })
     const wrapper = await sheet({})
     wrapper.vm.updateParameter(parameters[0], 'correct-horse')
     await expect(wrapper.vm.encryptPasswords('a:b:c')).rejects.toThrow('cannot encrypt now')
@@ -272,7 +272,7 @@ describe('ConfigSheet', () => {
     const wrapper = await sheet({})
     wrapper.vm.updateParameter(parameters[0], 'correct-horse')
     const references = wrapper.vm.encryptPasswords('a:b:c')
-    answer(status(['local'], [key()]))
+    answer(status(['openhab'], [key()]))
     expect(await references).toEqual({ password: REFERENCE })
   })
   it('asks again if the state did not load, and then fails', async () => {

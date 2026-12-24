@@ -76,7 +76,9 @@
             </f7-list-item>
             <f7-list-item
               v-if="key.protection"
-              :link="key.provider === LOCAL ? '/settings/services/org.openhab.secrets' : '/settings/services/org.openhab.secrets.platform'"
+              :link="
+                key.provider === BUILT_IN ? '/settings/services/org.openhab.secrets' : '/settings/services/org.openhab.secrets.platform'
+              "
               title="Protected by"
               :footer="getProtectionName(key.protection)">
               <template #media>
@@ -214,7 +216,7 @@ import {
   getEncryptionPolicy,
   getProtectionName,
   getServerErrorMessage,
-  LOCAL,
+  BUILT_IN,
   savePasswordEncryption,
   selectEncryptionProvider
 } from '@/js/secrets'
@@ -232,7 +234,7 @@ export default {
     // the recovery key dialog shares its texts with the first-use wizard
     const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
     loadLocaleMessages('setup-wizard', mergeLocaleMessage)
-    return { t, getProtectionName, LOCAL, OPENBAO, OPENBAO_SERVICE }
+    return { t, getProtectionName, BUILT_IN, OPENBAO, OPENBAO_SERVICE }
   },
   data() {
     return {
@@ -261,7 +263,7 @@ export default {
     },
     /** The built-in encryption comes first */
     keys() {
-      return [...this.status.encryptionKeys].sort((a, b) => Number(b.provider === LOCAL) - Number(a.provider === LOCAL))
+      return [...this.status.encryptionKeys].sort((a, b) => Number(b.provider === BUILT_IN) - Number(a.provider === BUILT_IN))
     },
     hasOpenBao() {
       return this.status.encryptionKeys.some((key) => key.provider === OPENBAO && key.keyId && key.recoveryKeyShown)
@@ -310,7 +312,7 @@ export default {
       void this.load()
     },
     getProviderName(provider) {
-      return { [LOCAL]: 'Built-in encryption', [OPENBAO]: 'OpenBao' }[provider] ?? provider
+      return { [BUILT_IN]: 'Built-in encryption', [OPENBAO]: 'OpenBao' }[provider] ?? provider
     },
     /**
      * Turns the encryption of new passwords on or off. With the built-in encryption, the user also gets the recovery key right away.
@@ -319,10 +321,10 @@ export default {
       if (on === (this.policy === 'on')) return
       await this.run('Nothing was changed', async () => {
         await savePasswordEncryption(on)
-        const key = this.status.encryptionKeys.find((k) => k.provider === LOCAL)
-        if (!on || this.status.defaultEncryptionProvider !== LOCAL || !key?.writable || key.keyId || key.problem) return
-        await api.createEncryptionKey({ provider: LOCAL })
-        await saveRecoveryKey(LOCAL, this.status, this.t)
+        const key = this.status.encryptionKeys.find((k) => k.provider === BUILT_IN)
+        if (!on || this.status.defaultEncryptionProvider !== BUILT_IN || !key?.writable || key.keyId || key.problem) return
+        await api.createEncryptionKey({ provider: BUILT_IN })
+        await saveRecoveryKey(BUILT_IN, this.status, this.t)
       })
       // the toggle moved already, and must show the real state also after an error
       this.toggleKey++

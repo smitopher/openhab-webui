@@ -40,7 +40,7 @@ const status = (encryptionKeys, values) => ({
   httpsPort: 8443,
   ...values
 })
-const LOCAL_KEY = (values) => key({ provider: 'local', writable: true, ...values })
+const LOCAL_KEY = (values) => key({ provider: 'openhab', writable: true, ...values })
 const NONE = status([])
 const STARTING = status([key({ starting: true })])
 const UNSAVED = status([key({ keyId: 'b5cf0504' })])
@@ -74,12 +74,12 @@ describe('getSetupStage', () => {
     ['starting', status([], { encryptionProviders: ['openbao'] })]
   ])('is %s', (stage, current) => expect(getSetupStage(current, 'openbao')).toBe(stage))
   it('needs no hardware for the built-in encryption', () => {
-    expect(getSetupStage(status([LOCAL_KEY()], { platformBackend: undefined }), 'local')).toBe('no-key')
+    expect(getSetupStage(status([LOCAL_KEY()], { platformBackend: undefined }), 'openhab')).toBe('no-key')
   })
 })
 
 it('encrypts only with the default provider', () => {
-  const local = key({ provider: 'local', keyId: '1', recoveryKeyShown: true })
+  const local = key({ provider: 'openhab', keyId: '1', recoveryKeyShown: true })
   const both = (values) => status([local, key(values)], { defaultEncryptionProvider: 'openbao' })
   expect(selectEncryptionProvider(both({ keyId: '2' }))).toMatchObject({ provider: 'openbao', ready: true })
   expect(selectEncryptionProvider(both({ problem: 'port in use' }))).toBeNull()
@@ -111,15 +111,15 @@ describe('prepareProvider', () => {
     await expect(prepare()).rejects.toThrow(ApiError)
   })
   it('creates a missing key but never touches one that exists', async () => {
-    const local = (values) => status([key({ provider: 'local', writable: true, ...values })])
+    const local = (values) => status([key({ provider: 'openhab', writable: true, ...values })])
     answers(local(), local({ keyId: '1' }))
-    await prepare('local')
-    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'local' })
+    await prepare('openhab')
+    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'openhab' })
     api.createEncryptionKey.mockClear()
     answers(local({ keyId: '1' }))
-    await prepare('local')
+    await prepare('openhab')
     answers(local({ problem: 'no TPM' }))
-    await prepare('local')
+    await prepare('openhab')
     expect(api.createEncryptionKey).not.toHaveBeenCalled()
   })
   it('waits while the REST API restarts, but not for a refused request', async () => {
@@ -384,21 +384,25 @@ describe('SecretsSetupFirstUse', () => {
   })
   it('turns on the built-in encryption and shows the recovery key, also without hardware', async () => {
     const current = (values, more) =>
-      status([LOCAL_KEY(values)], { platformBackend: undefined, defaultEncryptionProvider: 'local', ...more })
+      status([LOCAL_KEY(values)], { platformBackend: undefined, defaultEncryptionProvider: 'openhab', ...more })
     answers(current(), current(), current({ keyId: '1' }), current({ keyId: '1', recoveryKeyShown: true }))
     const wrapper = await show()
     expect(button(wrapper, 'Use OpenBao Instead')).toBeUndefined()
     await button(wrapper, 'Encrypt My Passwords').trigger('click')
     await vi.runAllTimersAsync()
-    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'local' })
+    expect(api.createEncryptionKey).toHaveBeenCalledExactlyOnceWith({ provider: 'openhab' })
     expect(api.installAddonById).not.toHaveBeenCalled()
-    expect(api.updateServiceConfig.mock.calls[0][0].body).toMatchObject({ defaultEncryptionProvider: 'local', passwordEncryption: 'on' })
+    expect(api.updateServiceConfig.mock.calls[0][0].body).toMatchObject({ defaultEncryptionProvider: 'openhab', passwordEncryption: 'on' })
     expect(showRecoveryKeyDialog).toHaveBeenCalledTimes(1)
     await button(wrapper, 'Next').trigger('click')
     expect(wrapper.emitted('next')).toHaveLength(1)
   })
   it('sets up OpenBao instead and shows the recovery key', async () => {
-    const both = (current) => ({ ...current, defaultEncryptionProvider: 'local', encryptionKeys: [LOCAL_KEY(), ...current.encryptionKeys] })
+    const both = (current) => ({
+      ...current,
+      defaultEncryptionProvider: 'openhab',
+      encryptionKeys: [LOCAL_KEY(), ...current.encryptionKeys]
+    })
     answers(both(NONE), both(NONE), both(STARTING), both(UNSAVED), both(READY))
     const wrapper = await show()
     await button(wrapper, 'Use OpenBao Instead').trigger('click')
@@ -409,13 +413,13 @@ describe('SecretsSetupFirstUse', () => {
     expect(button(wrapper, 'Next')).toBeDefined()
   })
   it('asks also when OpenBao runs already without a choice', async () => {
-    answers(status([LOCAL_KEY(), key({ keyId: '2' })], { defaultEncryptionProvider: 'local' }))
+    answers(status([LOCAL_KEY(), key({ keyId: '2' })], { defaultEncryptionProvider: 'openhab' }))
     const wrapper = await show()
     expect(button(wrapper, 'Encrypt My Passwords')).toBeDefined()
     expect(button(wrapper, 'Next')).toBeUndefined()
   })
   it('does not change an earlier choice', async () => {
-    for (const provider of ['local', 'openbao']) {
+    for (const provider of ['openhab', 'openbao']) {
       const current = status([key({ provider, keyId: '1', recoveryKeyShown: true })], { defaultEncryptionProvider: provider })
       answers(current, current)
       const wrapper = await show()

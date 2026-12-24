@@ -46,7 +46,7 @@ export function containsReference(value: unknown): boolean {
 }
 
 /** The id of the encryption that is a part of openHAB. Every other provider comes from an add-on. */
-export const LOCAL = 'local'
+export const BUILT_IN = 'openhab'
 
 const SECRETS_SERVICE = 'org.openhab.secrets'
 
@@ -117,7 +117,7 @@ export function getEncryptionPolicy(status: api.SecretsStatusDto): EncryptionPol
   if (!provider) return status.encryptionKeys?.length ? 'on' : 'off'
   const key = status.encryptionKeys?.find((k) => k.provider === provider)
   // the built-in encryption is always there, so without a key nobody used it yet
-  return provider === LOCAL && key && !key.keyId && !key.problem && !key.setupCommand ? 'ask' : 'on'
+  return provider === BUILT_IN && key && !key.keyId && !key.problem && !key.setupCommand ? 'ask' : 'on'
 }
 
 /**
