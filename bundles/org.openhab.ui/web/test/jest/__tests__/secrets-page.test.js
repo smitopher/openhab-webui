@@ -57,10 +57,16 @@ it('shows the built-in encryption first', async () => {
   expect(page.keys.map((k) => k.provider)).toEqual(['openhab', 'openbao'])
 })
 
-it('says that hardware which is not in use can protect the built-in encryption', async () => {
-  expect((await show([key()], { platformBackend: 'cng' })).protection.footer).toContain('Can also protect the built-in encryption')
-  expect((await show([key({ protection: 'cng' })], { platformBackend: 'cng' })).protection.footer).not.toContain('also')
-  expect((await show([key()])).protection.title).toBe('No hardware found')
+it('shows the state of each kind of hardware and the page for the next step', async () => {
+  const hardware = [
+    { type: 'tpm', state: 'ready' },
+    { type: 'usb-token', state: 'needs-setup', name: 'YubiKey' }
+  ]
+  expect((await show([key()], { hardware })).hardware).toMatchObject([
+    { title: 'TPM', state: 'Ready' },
+    { title: 'USB security key: YubiKey', state: 'Found, needs setup', link: '/settings/services/org.openhab.secrets.platform' }
+  ])
+  expect((await show([key()])).hardware).toEqual([])
 })
 
 describe('setPolicy', () => {

@@ -1343,6 +1343,13 @@ export type RecoveryKeyDto = {
     recoveryKey: string;
 };
 
+export type PlatformHardwareDto = {
+    type: string;
+    state: string;
+    name: string;
+    missing: string;
+};
+
 export type SecretsStatusDto = {
     secretProviders: Array<string>;
     defaultSecretProvider: string;
@@ -1350,6 +1357,7 @@ export type SecretsStatusDto = {
     defaultEncryptionProvider: string;
     passwordEncryption: boolean;
     platformBackend: string;
+    hardware: Array<PlatformHardwareDto>;
     encryptionKeys: Array<EncryptionKeyDto>;
     privateConnection: boolean;
     httpsPort: number;

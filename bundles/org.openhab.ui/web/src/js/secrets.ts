@@ -78,18 +78,70 @@ export function getBackendName(backend: string): string {
   return BACKENDS[backend] ?? backend
 }
 
-/** The hardware that the user can set up later. `none` means that openHAB found nothing by itself, but a USB token is possible. */
-export type HardwareOffer = 'tpm' | 'enclave' | 'token' | 'none'
-
-const HARDWARE: Record<string, HardwareOffer> = { 'systemd-creds': 'tpm', cng: 'tpm', 'secure-enclave': 'enclave', pkcs11: 'token' }
-
 /**
- * Returns the hardware that could protect the key of the built-in encryption better than the file does that openHAB makes, or `null` if the
+ * Returns the hardware that could protect the key of the built-in encryption better than the file does that openHAB makes, or nothing if the
  * user chose the protection already.
  */
-export function getHardwareOffer(status: api.SecretsStatusDto): HardwareOffer | null {
+export function getHardwareOffer(status: api.SecretsStatusDto): api.PlatformHardwareDto[] {
   const key = status.encryptionKeys?.find((k) => k.provider === BUILT_IN)
-  return key?.protection === 'generated' ? (HARDWARE[status.platformBackend] ?? 'none') : null
+  return key?.protection === 'generated' ? (status.hardware ?? []) : []
+}
+
+export interface HardwareDescription {
+  title: string
+  state: string
+  footer: string
+  /** The settings page for the next step, if there is one */
+  link?: string
+  icon: string
+  color: string
+}
+
+const HARDWARE_NAMES: Record<string, string> = { tpm: 'TPM', 'secure-enclave': 'Secure Enclave', 'usb-token': 'USB security key' }
+
+const HARDWARE_NOT_FOUND: Record<string, string> = {
+  tpm: 'Many computers have one that is turned off in the firmware settings',
+  'secure-enclave': 'openHAB cannot use a Secure Enclave on this Mac',
+  'usb-token': 'Plug in a key with a smart card function, such as a YubiKey'
+}
+
+const HARDWARE_MISSING: Record<string, string> = {
+  service: 'openHAB must run as a system service to use it',
+  'systemd-creds': 'The openHAB host has no program systemd-creds. It is a part of systemd 250 and later',
+  container: 'The openHAB host has one, but openHAB cannot use it in a container',
+  pcscd: 'The smart card service pcscd does not run on the openHAB host. Install it first',
+  'container-pcscd': 'openHAB runs in a container that has no access to the smart card service pcscd',
+  settings: 'Its settings do not work. Check the library, the key and the PIN'
+}
+
+/**
+ * Describes hardware of the host and the next step of its setup, for the user.
+ */
+export function describeHardware(hardware: api.PlatformHardwareDto): HardwareDescription {
+  const { type, name, missing } = hardware
+  const title = (HARDWARE_NAMES[type] ?? type) + (name ? `: ${name}` : '')
+  const reason = missing ? (HARDWARE_MISSING[missing] ?? missing) : undefined
+  if (hardware.state === 'ready') {
+    const footer = 'Can protect the keys of OpenBao and of the built-in encryption. Choose it there under “Protected by”.'
+    return { title, state: 'Ready', footer, icon: 'checkmark_shield_fill', color: 'green' }
+  }
+  if (hardware.state === 'needs-setup') {
+    const isToken = type === 'usb-token'
+    const next = isToken
+      ? 'Enter its library, key and PIN in the hardware settings'
+      : 'Choose hardware as the source of the master password. The Secrets page then shows the commands for an administrator of the host'
+    const link = isToken ? '/settings/services/org.openhab.secrets.platform' : '/settings/services/org.openhab.secrets'
+    return {
+      title,
+      state: 'Found, needs setup',
+      footer: reason ?? next,
+      ...((!reason || missing === 'settings') && { link }),
+      icon: 'exclamationmark_shield',
+      color: 'orange'
+    }
+  }
+  const state = missing ? 'Not usable here' : 'Not found'
+  return { title, state, footer: reason ?? HARDWARE_NOT_FOUND[type] ?? '', icon: 'shield_slash', color: 'gray' }
 }
 
 /**

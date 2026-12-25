@@ -29,7 +29,16 @@
     </template>
     <template v-else-if="chosen && stage === 'ready'">
       <p>{{ t('setupwizard.secrets.ready') }}</p>
-      <p v-if="hardware">{{ t(`setupwizard.secrets.hardware.${hardware}`) }} {{ t('setupwizard.secrets.hardware.later') }}</p>
+      <template v-if="hardware.length">
+        <p>{{ t('setupwizard.secrets.hardware.why') }}</p>
+        <ul class="hardware">
+          <li v-for="device in hardware" :key="device.type">
+            {{ t(`setupwizard.secrets.hardware.${device.type}`) }}<template v-if="device.name"> ({{ device.name }})</template>:
+            <strong>{{ t(`setupwizard.secrets.hardware.${device.missing === 'container' ? 'not-usable' : device.state}`) }}</strong>
+          </li>
+        </ul>
+        <p>{{ t('setupwizard.secrets.hardware.later') }}</p>
+      </template>
     </template>
     <template v-else>
       <p v-if="chosen && stage === 'commands'">{{ t('setupwizard.secrets.commands') }}</p>
@@ -87,7 +96,7 @@ const attempted = ref(false)
 const chosen = computed(() => attempted.value || (!!status.value && getEncryptionPolicy(status.value) === 'on'))
 const problem = computed(() => status.value?.encryptionKeys.find((key) => key.provider === provider.value)?.problem)
 /** Hardware that the user can set up later for the built-in encryption. OpenBao uses it already. */
-const hardware = computed(() => (provider.value === BUILT_IN && status.value ? getHardwareOffer(status.value) : null))
+const hardware = computed(() => (provider.value === BUILT_IN && status.value ? getHardwareOffer(status.value) : []))
 const finished = computed(
   () => !running.value && !error.value && chosen.value && (stage.value === 'ready' || stage.value === 'recovery-key')
 )
@@ -115,3 +124,9 @@ watch(
   { immediate: true }
 )
 </script>
+
+<style lang="stylus">
+.secrets-setup-first-use
+  .hardware
+    padding-left 20px
+</style>

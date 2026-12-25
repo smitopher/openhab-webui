@@ -150,9 +150,23 @@
 
         <f7-block-title medium>Hardware</f7-block-title>
         <f7-list media-list>
-          <f7-list-item :title="protection.title" :footer="protection.footer">
+          <f7-list-item
+            v-if="status.platformBackend === 'software'"
+            title="NOT SECURE: a software key"
+            footer="Anyone with a copy of the user data or of a backup can read every secret">
             <template #media>
-              <f7-icon :f7="protection.icon" :color="protection.color" />
+              <f7-icon f7="exclamationmark_triangle_fill" color="red" />
+            </template>
+          </f7-list-item>
+          <f7-list-item
+            v-for="device in hardware"
+            :key="device.title"
+            :title="device.title"
+            :after="device.state"
+            :footer="device.footer"
+            :link="device.link">
+            <template #media>
+              <f7-icon :f7="device.icon" :color="device.color" />
             </template>
           </f7-list-item>
           <f7-list-item
@@ -214,9 +228,8 @@ import copyToClipboard from '@/js/clipboard'
 import { showAlertDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
 import {
-  getBackendName,
+  describeHardware,
   getEncryptionPolicy,
-  getHardwareOffer,
   getProtectionName,
   getServerErrorMessage,
   BUILT_IN,
@@ -274,33 +287,8 @@ export default {
     canEncrypt() {
       return selectEncryptionProvider(this.status) !== null
     },
-    protection() {
-      const backend = this.status.platformBackend
-      if (!backend) {
-        return {
-          title: 'No hardware found',
-          footer:
-            'openHAB found no TPM or Secure Enclave that it can use. A USB security key needs its settings first. OpenBao needs hardware, and the built-in encryption works without it.',
-          icon: 'shield_slash',
-          color: 'orange'
-        }
-      }
-      if (backend === 'software') {
-        return {
-          title: 'NOT SECURE: a software key',
-          footer: 'Anyone with a copy of the user data or of a backup can read every secret',
-          icon: 'exclamationmark_triangle_fill',
-          color: 'red'
-        }
-      }
-      return {
-        title: getBackendName(backend),
-        footer: getHardwareOffer(this.status)
-          ? 'Can also protect the built-in encryption. Choose it there under “Protected by”.'
-          : 'Can protect the keys of OpenBao and of the built-in encryption',
-        icon: 'checkmark_shield_fill',
-        color: 'green'
-      }
+    hardware() {
+      return (this.status.hardware ?? []).map(describeHardware)
     }
   },
   methods: {

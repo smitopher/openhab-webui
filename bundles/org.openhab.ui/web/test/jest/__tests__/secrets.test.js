@@ -7,7 +7,7 @@ import ParameterPassword from '@/components/config/controls/parameter-password.v
 import { showAlertDialog } from '@/js/dialog-promises'
 import { ApiError } from '@/js/hey-api'
 import {
-  CanceledError,
+  describeHardware, CanceledError,
   encryptParameters,
   getEncryptionPolicy,
   getServerErrorMessage,
@@ -343,5 +343,32 @@ describe('ParameterPassword', () => {
     expect(field(REFERENCE, { readOnly: true }).text()).not.toContain('Replace')
     expect(field('correct-horse', { readOnly: true }).text()).not.toContain('Encrypt when I save')
     expect(field('correct-horse').text()).toContain('Encrypt when I save')
+  })
+})
+
+describe('describeHardware', () => {
+  it.each([
+    ['ready', undefined, 'Ready', 'under “Protected by”', undefined],
+    ['needs-setup', undefined, 'Found, needs setup', 'commands', '/settings/services/org.openhab.secrets'],
+    ['needs-setup', 'service', 'Found, needs setup', 'system service', undefined],
+    ['needs-setup', 'systemd-creds', 'Found, needs setup', 'systemd 250', undefined],
+    ['not-found', 'container', 'Not usable here', 'in a container', undefined],
+    ['not-found', undefined, 'Not found', 'firmware settings', undefined]
+  ])('describes a TPM that is %s with %s', (state, missing, title, footer, link) => {
+    const result = describeHardware({ type: 'tpm', state, missing })
+    expect(result).toMatchObject({ title: 'TPM', state: title })
+    expect(result.footer).toContain(footer)
+    expect(result.link).toBe(link)
+  })
+  it.each([
+    [undefined, 'library, key and PIN', true],
+    ['settings', 'do not work', true],
+    ['pcscd', 'Install it first', false],
+    ['container-pcscd', 'no access', false]
+  ])('leads to the settings of a USB key when they are the next step, with %s', (missing, footer, linked) => {
+    const result = describeHardware({ type: 'usb-token', state: 'needs-setup', name: 'YubiKey', missing })
+    expect(result.title).toBe('USB security key: YubiKey')
+    expect(result.footer).toContain(footer)
+    expect(!!result.link).toBe(linked)
   })
 })

@@ -31,15 +31,15 @@
         </template>
         <template v-else>
           <f7-block>
-            openHAB found no TPM, Secure Enclave or USB token that it can use on this host. Try one of these, and then check again:
+            OpenBao needs hardware that protects its key, and none is ready on this host. Set one up, and then check again:
           </f7-block>
           <f7-list media-list>
             <f7-list-item
-              title="A TPM"
-              footer="Turn it on in the firmware settings of the computer. Many PCs have one that is turned off." />
-            <f7-list-item
-              title="A USB token"
-              footer="For example a YubiKey. Enter its settings in the platform settings of the Secrets page." />
+              v-for="device in hardware"
+              :key="device.title"
+              :title="device.title"
+              :after="device.state"
+              :footer="device.footer" />
           </f7-list>
           <f7-block>
             <f7-button large fill color="theme-alt" text="Check again" @click="load" />
@@ -227,7 +227,7 @@ import { useI18n } from 'vue-i18n'
 import copyToClipboard from '@/js/clipboard'
 import { showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
-import { getBackendName, getServerErrorMessage } from '@/js/secrets'
+import { describeHardware, getBackendName, getServerErrorMessage } from '@/js/secrets'
 import { showErrorDialog, showSoftwareKeyDialog } from '@/js/secrets-dialogs'
 import {
   enableSoftwareKey,
@@ -278,6 +278,7 @@ const loaded = computed(() => !!status.value && !!settings.value)
 
 const external = computed(() => mode.value === 'external')
 const key = computed(() => status.value?.encryptionKeys.find((k) => k.provider === OPENBAO))
+const hardware = computed(() => (status.value?.hardware ?? []).map(describeHardware))
 const backendName = computed(() => getBackendName(status.value?.platformBackend ?? ''))
 const isPrivate = computed(() => !!status.value && isPrivateConnection(status.value))
 const httpsUrl = computed(() => (status.value ? getHttpsUrl(status.value) : null))

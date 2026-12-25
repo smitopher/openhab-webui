@@ -35,6 +35,7 @@ const status = (encryptionKeys, values) => ({
   secretProviders: [],
   encryptionProviders: encryptionKeys.map((k) => k.provider),
   platformBackend: 'cng',
+  hardware: [{ type: 'tpm', state: 'ready' }],
   encryptionKeys,
   privateConnection: true,
   httpsPort: 8443,
@@ -399,17 +400,17 @@ describe('SecretsSetupFirstUse', () => {
     expect(wrapper.emitted('next')).toHaveLength(1)
   })
   it.each([
-    ['systemd-creds', 'found a TPM'],
-    ['secure-enclave', 'found the Secure Enclave'],
-    ['pkcs11', 'Your hardware token'],
-    [undefined, 'A USB security key'],
-    ['software', 'A USB security key']
-  ])('says after the setup that hardware can protect the key later, with the backend %s', async (platformBackend, text) => {
+    [{ type: 'tpm', state: 'ready' }, 'TPM, a security chip in this host: Ready'],
+    [{ type: 'tpm', state: 'needs-setup' }, 'TPM, a security chip in this host: Found, needs setup'],
+    [{ type: 'tpm', state: 'not-found', missing: 'container' }, 'TPM, a security chip in this host: Not usable in a container'],
+    [{ type: 'secure-enclave', state: 'ready' }, 'Secure Enclave, the security chip of this Mac: Ready'],
+    [{ type: 'usb-token', state: 'needs-setup', name: 'ACS Reader' }, 'such as a YubiKey (ACS Reader): Found, needs setup'],
+    [{ type: 'usb-token', state: 'not-found' }, 'such as a YubiKey: Not found']
+  ])('says after the setup that hardware can protect the key later: %o', async (device, text) => {
     const done = LOCAL_KEY({ keyId: '1', recoveryKeyShown: true, protection: 'generated' })
-    const current = status([done], { platformBackend, defaultEncryptionProvider: 'openhab', passwordEncryption: true })
-    answers(current)
+    answers(status([done], { hardware: [device], defaultEncryptionProvider: 'openhab', passwordEncryption: true }))
     const wrapper = await show()
-    expect(wrapper.text()).toContain(text)
+    expect(wrapper.text().replace(/\s+/g, ' ')).toContain(text)
     expect(wrapper.text()).toContain('Settings → Secrets → Hardware')
   })
   it('does not offer hardware to a user who chose the protection or OpenBao', async () => {
